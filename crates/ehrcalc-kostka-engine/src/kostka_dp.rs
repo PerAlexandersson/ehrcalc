@@ -81,12 +81,17 @@ impl Hasher for PartitionKeyHasher {
     }
 
     fn write(&mut self, bytes: &[u8]) {
-        for chunk in bytes.chunks(8) {
-            let mut value = 0u64;
-            for (shift, byte) in chunk.iter().enumerate() {
-                value |= u64::from(*byte) << (8 * shift);
-            }
-            self.mix(value);
+        // Little-endian 8-byte words; a short final chunk is zero-padded.
+        let whole = bytes.len() / 8 * 8;
+        for start in (0..whole).step_by(8) {
+            let word: [u8; 8] = bytes[start..start + 8].try_into().expect("eight bytes");
+            self.mix(u64::from_le_bytes(word));
+        }
+        let rest = &bytes[whole..];
+        if !rest.is_empty() {
+            let mut word = [0u8; 8];
+            word[..rest.len()].copy_from_slice(rest);
+            self.mix(u64::from_le_bytes(word));
         }
     }
 
@@ -173,15 +178,33 @@ fn add_capped(
     limit: Option<usize>,
     overflow: &mut bool,
 ) {
+    add_capped_parts(map, beta.parts(), count, limit, overflow);
+}
+
+/// [`add_capped`] for a weakly decreasing part slice, possibly padded with
+/// zeros. An existing state is found without allocating; only a new state
+/// builds its `Partition`.
+fn add_capped_parts(
+    map: &mut PartitionCountMap,
+    parts: &[u32],
+    count: &BigUint,
+    limit: Option<usize>,
+    overflow: &mut bool,
+) {
     if *overflow {
         return;
     }
-    if let Some(entry) = map.get_mut(&beta) {
+    let length = parts
+        .iter()
+        .rposition(|&part| part > 0)
+        .map_or(0, |last| last + 1);
+    let parts = &parts[..length];
+    if let Some(entry) = map.get_mut(parts) {
         *entry += count;
     } else if limit.is_some_and(|limit| map.len() >= limit) {
         *overflow = true;
     } else {
-        map.insert(beta, count.clone());
+        map.insert(Partition::from_sorted(parts.to_vec()), count.clone());
     }
 }
 
@@ -200,12 +223,13 @@ fn weight_size_u64(weight: &[u32]) -> u64 {
     weight.iter().map(|&part| u64::from(part)).sum()
 }
 
-fn partition_within_bounds(partition: &Partition, lower: &[u32], upper: &[u32]) -> bool {
+fn partition_within_bounds(parts: &[u32], lower: &[u32], upper: &[u32]) -> bool {
+    let part = |row: usize| parts.get(row).copied().unwrap_or(0);
     lower
         .iter()
         .zip(upper)
         .enumerate()
-        .all(|(row, (&lo, &hi))| lo <= partition.part(row) && partition.part(row) <= hi)
+        .all(|(row, (&lo, &hi))| lo <= part(row) && part(row) <= hi)
 }
 
 fn horizontal_strip_row_capacity(
@@ -343,10 +367,10 @@ fn for_each_horizontal_strip_extension<F>(
     strip_size: u32,
     mut visit: F,
 ) where
-    F: FnMut(Partition),
+    F: FnMut(&[u32]),
 {
     if strip_size == 0 {
-        visit(alpha.clone());
+        visit(alpha.parts());
         return;
     }
 
@@ -355,38 +379,41 @@ fn for_each_horizontal_strip_extension<F>(
         return;
     }
 
+    // Per-row capacities do not depend on how many boxes are still to place
+    // (row 0 is bounded by the strip size in the recursion itself).
+    let row_capacity: Vec<u32> = (0..n_rows)
+        .map(|row| horizontal_strip_row_capacity(alpha, lambda, u32::MAX, row, 0, n_rows))
+        .collect();
     let mut parts = alpha.parts().to_vec();
     parts.resize(n_rows, 0);
+    let base = parts.clone();
     let suffix_capacity =
         horizontal_strip_suffix_capacities(alpha, lambda, strip_size, n_rows, 0, n_rows);
     enumerate_strips_streaming(
-        alpha,
-        lambda,
         strip_size,
         0,
-        n_rows,
+        &base,
+        &row_capacity,
         &suffix_capacity,
         &mut parts,
         &mut visit,
     );
 }
 
-#[allow(clippy::too_many_arguments)]
 fn enumerate_strips_streaming<F>(
-    alpha: &Partition,
-    lambda: &Partition,
     remaining: u32,
     row: usize,
-    n_rows: usize,
+    base: &[u32],
+    row_capacity: &[u32],
     suffix_capacity: &[u32],
-    parts: &mut Vec<u32>,
+    parts: &mut [u32],
     visit: &mut F,
 ) where
-    F: FnMut(Partition),
+    F: FnMut(&[u32]),
 {
-    if row == n_rows {
+    if row == base.len() {
         if remaining == 0 {
-            visit(Partition::from_sorted(parts.clone()));
+            visit(parts);
         }
         return;
     }
@@ -395,26 +422,22 @@ fn enumerate_strips_streaming<F>(
         return;
     }
 
-    let base = alpha.part(row);
-    let max_c = remaining.min(horizontal_strip_row_capacity(
-        alpha, lambda, remaining, row, 0, n_rows,
-    ));
+    let max_c = remaining.min(row_capacity[row]);
     let min_c = remaining.saturating_sub(suffix_capacity[row + 1]);
 
     for c in min_c..=max_c {
-        parts[row] = base + c;
+        parts[row] = base[row] + c;
         enumerate_strips_streaming(
-            alpha,
-            lambda,
             remaining - c,
             row + 1,
-            n_rows,
+            base,
+            row_capacity,
             suffix_capacity,
             parts,
             visit,
         );
     }
-    parts[row] = base;
+    parts[row] = base[row];
 }
 
 /// Compute K(lambda/mu, w) using the level-by-level DP.
@@ -576,6 +599,10 @@ pub fn try_skew_kostka_stats(
         });
     }
 
+    if let Some(stats) = try_skew_kostka_word_counts(lambda, mu, w_eff, max_states)? {
+        return Ok(stats);
+    }
+
     let mut dp = partition_count_map();
     dp.insert(mu.clone(), BigUint::one());
     let mut peak_states = dp.len();
@@ -592,7 +619,7 @@ pub fn try_skew_kostka_stats(
         let mut overflow = false;
         for (alpha, count) in &dp {
             for_each_horizontal_strip_extension(alpha, lambda, strip_size, |beta| {
-                add_capped(&mut new_dp, beta, count, max_states, &mut overflow);
+                add_capped_parts(&mut new_dp, beta, count, max_states, &mut overflow);
             });
             if overflow {
                 break;
@@ -614,6 +641,79 @@ pub fn try_skew_kostka_stats(
         peak_states,
         level_states,
     })
+}
+
+/// The level DP of [`try_skew_kostka_stats`] with `u128` path counts, which
+/// avoid an allocation per state and per addition. `Ok(None)` when a count
+/// would exceed `u128` (the caller then repeats the DP with `BigUint`); the
+/// states, their order of creation and the state-budget behavior are those
+/// of the `BigUint` DP.
+fn try_skew_kostka_word_counts(
+    lambda: &Partition,
+    mu: &Partition,
+    w_eff: &[u32],
+    max_states: Option<usize>,
+) -> Result<Option<KostkaDpStats>, String> {
+    type WordCountMap = HashMap<Partition, u128, PartitionBuildHasher>;
+    let mut dp: WordCountMap = HashMap::with_hasher(PartitionBuildHasher::default());
+    dp.insert(mu.clone(), 1);
+    let mut peak_states = dp.len();
+    record_state_layer(dp.len());
+    let mut level_states = vec![dp.len()];
+
+    for &strip_size in w_eff {
+        if strip_size == 0 {
+            level_states.push(dp.len());
+            continue;
+        }
+
+        let mut new_dp: WordCountMap = HashMap::with_hasher(PartitionBuildHasher::default());
+        let mut state_overflow = false;
+        let mut count_overflow = false;
+        for (alpha, &count) in &dp {
+            for_each_horizontal_strip_extension(alpha, lambda, strip_size, |beta| {
+                if state_overflow || count_overflow {
+                    return;
+                }
+                let length = beta
+                    .iter()
+                    .rposition(|&part| part > 0)
+                    .map_or(0, |last| last + 1);
+                let beta = &beta[..length];
+                if let Some(entry) = new_dp.get_mut(beta) {
+                    match entry.checked_add(count) {
+                        Some(sum) => *entry = sum,
+                        None => count_overflow = true,
+                    }
+                } else if max_states.is_some_and(|limit| new_dp.len() >= limit) {
+                    state_overflow = true;
+                } else {
+                    new_dp.insert(Partition::from_sorted(beta.to_vec()), count);
+                }
+            });
+            if state_overflow || count_overflow {
+                break;
+            }
+        }
+
+        if count_overflow {
+            return Ok(None);
+        }
+        if state_overflow {
+            return Err(state_budget_message(max_states.unwrap_or_default()));
+        }
+
+        record_state_layer(new_dp.len());
+        peak_states = peak_states.max(new_dp.len());
+        level_states.push(new_dp.len());
+        dp = new_dp;
+    }
+
+    Ok(Some(KostkaDpStats {
+        value: BigUint::from(dp.remove(lambda).unwrap_or(0)),
+        peak_states,
+        level_states,
+    }))
 }
 
 /// Convenience wrapper for non-skew K(lambda, w).
@@ -740,10 +840,10 @@ fn for_each_horizontal_strip_extension_restricted<F>(
     level_upper: &[u32],
     mut visit: F,
 ) where
-    F: FnMut(Partition),
+    F: FnMut(&[u32]),
 {
     if strip_size == 0 {
-        visit(alpha.clone());
+        visit(alpha.parts());
         return;
     }
 
@@ -809,11 +909,11 @@ fn enumerate_bounded_strips_streaming<F>(
     parts: &mut Vec<u32>,
     visit: &mut F,
 ) where
-    F: FnMut(Partition),
+    F: FnMut(&[u32]),
 {
     if row == n_rows {
         if remaining == 0 {
-            visit(Partition::from_sorted(parts.clone()));
+            visit(parts.as_slice());
         }
         return;
     }
@@ -1132,8 +1232,8 @@ fn try_flagged_skew_kostka_oriented(
                 level_lower,
                 level_upper,
                 |beta| {
-                    debug_assert!(partition_within_bounds(&beta, level_lower, level_upper));
-                    add_capped(&mut new_dp, beta, count, max_states, &mut overflow);
+                    debug_assert!(partition_within_bounds(beta, level_lower, level_upper));
+                    add_capped_parts(&mut new_dp, beta, count, max_states, &mut overflow);
                 },
             );
             if overflow {
@@ -1357,7 +1457,7 @@ fn for_each_strict_horizontal_strip_extension_restricted<F>(
     level_upper: &[u32],
     mut visit: F,
 ) where
-    F: FnMut(Partition),
+    F: FnMut(&[u32]),
 {
     let n_rows = lambda.num_parts();
     if n_rows == 0 {
@@ -1432,11 +1532,11 @@ fn enumerate_strips_strict_streaming<F>(
     parts: &mut Vec<u32>,
     visit: &mut F,
 ) where
-    F: FnMut(Partition),
+    F: FnMut(&[u32]),
 {
     if row == n_rows {
         if remaining == 0 {
-            visit(Partition::from_sorted(parts.clone()));
+            visit(parts.as_slice());
         }
         return;
     }
@@ -1666,8 +1766,8 @@ pub fn try_masked_flagged_skew_kostka(
                 level_lower,
                 level_upper,
                 |beta| {
-                    debug_assert!(partition_within_bounds(&beta, level_lower, level_upper));
-                    add_capped(&mut next, beta, count, max_states, &mut overflow);
+                    debug_assert!(partition_within_bounds(beta, level_lower, level_upper));
+                    add_capped_parts(&mut next, beta, count, max_states, &mut overflow);
                 },
             );
             if overflow {
@@ -2009,6 +2109,26 @@ mod tests {
 
     fn p(parts: &[u32]) -> Partition {
         Partition::new(parts.to_vec())
+    }
+
+    /// Counts above `u128` leave the word-count DP and repeat with `BigUint`;
+    /// both agree with the legacy DP below and above that bound.
+    #[test]
+    fn word_count_dp_falls_back_above_u128() {
+        let square = p(&[10; 10]);
+        let ones = vec![1u32; 100];
+        let big = try_skew_kostka(&square, &Partition::empty(), &ones, None, true).unwrap();
+        assert!(big > BigUint::from(u128::MAX), "{big}");
+        assert_eq!(
+            big,
+            skew_kostka_legacy(&square, &Partition::empty(), &ones, None, true)
+        );
+        let small = p(&[6, 4, 4, 2]);
+        let content = [3u32, 3, 3, 3, 2, 2];
+        assert_eq!(
+            try_skew_kostka(&small, &Partition::empty(), &content, None, true).unwrap(),
+            skew_kostka_legacy(&small, &Partition::empty(), &content, None, true)
+        );
     }
 
     #[test]

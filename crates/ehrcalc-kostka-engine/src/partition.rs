@@ -212,6 +212,14 @@ impl Partition {
     }
 }
 
+/// Lets a partition-keyed map be probed with a part slice without allocating
+/// (the derived `Hash` and `Eq` of `Partition` are those of its part slice).
+impl std::borrow::Borrow<[u32]> for Partition {
+    fn borrow(&self) -> &[u32] {
+        &self.0
+    }
+}
+
 impl fmt::Display for Partition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.display())
