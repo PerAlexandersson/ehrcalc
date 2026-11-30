@@ -1,5 +1,5 @@
 use crate::gt_dim::gt_polytope_dim_full;
-use crate::interior_shift::PrimitiveInteriorShift;
+use crate::interior_shift::{FlaggedInteriorShift, PrimitiveInteriorShift};
 use crate::kostka_dp::{
     flagged_skew_kostka_legacy, skew_kostka_legacy, strict_skew_kostka, strict_skew_kostka_legacy,
     try_flagged_skew_kostka, try_skew_kostka, try_strict_flagged_skew_kostka,
@@ -804,11 +804,24 @@ fn compute_ehrhart_impl(
     } else {
         None
     };
+    // Skew shapes and row flags: the weak flagged shift (`FlaggedInteriorShift`).
+    let flagged_interior_shift =
+        if !use_legacy_dp && max_states.is_none() && interior_shift.is_none() {
+            FlaggedInteriorShift::new(lambda, mu, w, upper_flags, lower_flags)
+        } else {
+            None
+        };
 
     let eval_strict = |t: u64| -> Result<BigUint, String> {
         if let Some(count) = interior_shift
             .as_ref()
             .and_then(|shift| shift.interior_count(t, None))
+        {
+            return count;
+        }
+        if let Some(count) = flagged_interior_shift
+            .as_ref()
+            .and_then(|shift| shift.interior_count(t))
         {
             return count;
         }

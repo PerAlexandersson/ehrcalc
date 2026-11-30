@@ -1,5 +1,16 @@
 # Unreleased
 
+- GT Ehrhart polynomials of skew shapes and of flagged fibres count their
+  relative interior by one weak flagged Kostka DP when every row allows an
+  interval of letters with weakly increasing endpoints and a strictly feasible
+  point exists (checked exactly with the certified affine hull): skew shapes
+  with strictly decreasing outer and inner rows shift the outer rows by
+  `2(r - i) + b_i`, the inner rows by `2(r - i) + a_i - 1` and the content by
+  the number of rows allowing each letter; straight shapes with row maxima
+  `b_i` subtract `r - i + 1` from the diagonal and one from every other
+  allowed cell. Results are unchanged (exhaustive comparison with the strict
+  DP on 8,694 two- and three-row skew and flagged inputs at three dilations);
+  flagged staircases run 2.5x faster.
 - Kostka level DP: existing states are found by their part slice without
   allocating a key, the ordinary (unflagged) DP keeps `u128` path counts and
   repeats with `BigUint` only when a count would exceed `u128`, and strip
