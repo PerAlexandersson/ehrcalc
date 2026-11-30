@@ -1,4 +1,5 @@
 use crate::gt_dim::gt_polytope_dim_full;
+use crate::interior_shift::PrimitiveInteriorShift;
 use crate::kostka_dp::{
     flagged_skew_kostka_legacy, skew_kostka_legacy, strict_skew_kostka, strict_skew_kostka_legacy,
     try_flagged_skew_kostka, try_skew_kostka, try_strict_flagged_skew_kostka,
@@ -794,7 +795,23 @@ fn compute_ehrhart_impl(
         }
     };
 
+    // Primitive straight pairs count their relative interior by an ordinary
+    // Kostka DP on a shifted shape (`interior_shift`); the legacy path keeps
+    // the strict DP as an independent implementation. An explicit state
+    // budget keeps the strict DP, whose budget errors callers rely on.
+    let interior_shift = if !use_legacy_dp && mu.is_empty() && sort_weight && max_states.is_none() {
+        PrimitiveInteriorShift::new(lambda, w)
+    } else {
+        None
+    };
+
     let eval_strict = |t: u64| -> Result<BigUint, String> {
+        if let Some(count) = interior_shift
+            .as_ref()
+            .and_then(|shift| shift.interior_count(t, None))
+        {
+            return count;
+        }
         let tl = scale_partition(lambda, t)?;
         let tm_p = scale_partition(mu, t)?;
         let tw = scale_parts(w, t)?;

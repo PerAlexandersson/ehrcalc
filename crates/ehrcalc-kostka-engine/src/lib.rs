@@ -9,6 +9,7 @@ pub mod ehrhart;
 pub mod flagged_formula;
 pub mod flow;
 pub mod gt_dim;
+mod interior_shift;
 pub mod kostka_dp;
 mod kostka_factorization;
 mod kostka_normalization;

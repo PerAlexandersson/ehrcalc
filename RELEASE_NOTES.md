@@ -1,5 +1,16 @@
 # Unreleased
 
+- GT Ehrhart polynomials of primitive straight unflagged pairs (every proper
+  dominance deficit positive, no explicit state budget) count their relative
+  interior by an ordinary Kostka DP: at dilation `t` the interior count equals
+  the Kostka number of the top row `t lambda - delta` (`delta` constant on each
+  block of equal parts, `n + 1 - s - e` on the block `[s, e]`) and content
+  `t w`, after a common determinant translation. Results are unchanged (an
+  exhaustive test compares the strict DP on all such pairs with at most five
+  rows and size at most eight, at three dilations); the adaptive reciprocity
+  schedule is unchanged. Degree-20 straight inputs with 8–10 rows run 3–5x
+  faster. Skew shapes, flags, nonprimitive pairs and state budgets keep the
+  strict DP; the legacy path stays an independent implementation.
 - Constraint audit fixes warn on fractional fixed marks/implicit equations and
   invalid fitted degree or leading coefficient even with zero extra samples.
   CLI/MCP requests cap variables at 256 and extra samples at 64, reject explicit
