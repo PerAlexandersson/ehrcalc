@@ -1,5 +1,11 @@
 # Unreleased
 
+- Kostka level DP: existing states are found by their part slice without
+  allocating a key, the ordinary (unflagged) DP keeps `u128` path counts and
+  repeats with `BigUint` only when a count would exceed `u128`, and strip
+  enumeration uses precomputed row capacities. Results, state counts and
+  state-budget behavior are unchanged; degree-20 straight GT inputs run about
+  1.3x faster (55 sampled cases with identical output).
 - GT Ehrhart polynomials of primitive straight unflagged pairs (every proper
   dominance deficit positive, no explicit state budget) count their relative
   interior by an ordinary Kostka DP: at dilation `t` the interior count equals
