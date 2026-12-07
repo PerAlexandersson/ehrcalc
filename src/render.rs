@@ -3,6 +3,7 @@
 use crate::exact::{format_rational, BinomialBasisPolynomial, EhrhartData, EhrhartPolynomial};
 use crate::families::{
     ConstraintComputation, ConstraintCount, CountingPlan, OrderHeuristic, SamplePlan,
+    WeightedOrderComputation,
 };
 use clap::ValueEnum;
 use num_bigint::BigInt;
@@ -233,10 +234,10 @@ pub fn render_constraint_polytope(result: &ConstraintComputation, format: Output
 /// Render a complete Ehrhart calculation in the requested format.
 pub fn render_ehrhart(data: &EhrhartData, format: OutputFormat) -> String {
     match format {
-        OutputFormat::Text => render_ehrhart_text(data),
+        OutputFormat::Text => render_ehrhart_text(data, data.ehrhart.dimension()),
         OutputFormat::Json => serde_json::to_string_pretty(&ehrhart_json(data))
             .expect("Ehrhart JSON values are serializable"),
-        OutputFormat::Latex => render_ehrhart_latex(data),
+        OutputFormat::Latex => render_ehrhart_latex(data, data.ehrhart.dimension(), "P"),
     }
 }
 
@@ -253,6 +254,42 @@ pub fn render_ehrhart_with_method(
         OutputFormat::Json => serde_json::to_string_pretty(&ehrhart_json_with_method(data, method))
             .expect("Ehrhart JSON values are serializable"),
         _ => render_ehrhart(data, format),
+    }
+}
+
+/// Stable weighted order-polytope JSON shared by the CLI and MCP.
+pub fn weighted_order_ehrhart_json(result: &WeightedOrderComputation) -> Value {
+    let mut value = ehrhart_json_with_method(&result.data, result.method.as_str());
+    value["dimension"] = json!(result.elements);
+    value["elements"] = json!(result.elements);
+    value["declared_degree"] = json!(result.data.hstar.dimension());
+    value["weight_degree"] = json!(result.weight.degree());
+    value["weight_integral"] = json!(format_rational(&result.weight_integral));
+    value["weight"] = Value::Array(result.weight.monomials().iter().map(|term| {
+        json!({"coefficient": term.coefficient().to_string(), "exponents": term.exponents()})
+    }).collect());
+    value
+}
+
+/// Render weighted polynomials with their affine dimension and exact integral.
+pub fn render_weighted_order_ehrhart(
+    result: &WeightedOrderComputation,
+    format: OutputFormat,
+) -> String {
+    let degree = result.data.hstar.dimension();
+    match format {
+        OutputFormat::Json => serde_json::to_string_pretty(&weighted_order_ehrhart_json(result))
+            .expect("weighted Ehrhart JSON is serializable"),
+        OutputFormat::Text => format!(
+            "{}declared_degree: {degree}\nweight_integral: {}\n",
+            render_ehrhart_text(&result.data, result.elements),
+            format_rational(&result.weight_integral)
+        ),
+        OutputFormat::Latex => format!(
+            "{}\\\\\nd = {degree}\\\\\n\\int_P w(x)\\,dx = {}\n",
+            render_ehrhart_latex(&result.data, result.elements, "{P,w}").trim_end(),
+            format_latex_rational(&result.weight_integral)
+        ),
     }
 }
 
@@ -331,10 +368,10 @@ pub fn ehrhart_json_with_method(data: &EhrhartData, method: &str) -> Value {
     result
 }
 
-fn render_ehrhart_text(data: &EhrhartData) -> String {
+fn render_ehrhart_text(data: &EhrhartData, dimension: usize) -> String {
     format!(
         "dimension: {}\nEhrhart(n): {}\nhstar(t): [{}]\nbinomial_basis: [{}]\n",
-        data.ehrhart.dimension(),
+        dimension,
         format_text_polynomial(data.ehrhart.power_coeffs(), "n"),
         join_bigints(data.hstar.coeffs()),
         data.ehrhart
@@ -344,10 +381,10 @@ fn render_ehrhart_text(data: &EhrhartData) -> String {
     )
 }
 
-fn render_ehrhart_latex(data: &EhrhartData) -> String {
+fn render_ehrhart_latex(data: &EhrhartData, dimension: usize, subscript: &str) -> String {
     format!(
-        "\\dim P = {}\\\\\nL_P(n) = {}\\\\\nh^*_P(t) = {}\n",
-        data.ehrhart.dimension(),
+        "\\dim P = {}\\\\\nL_{subscript}(n) = {}\\\\\nh^*_{subscript}(t) = {}\n",
+        dimension,
         format_latex_polynomial(data.ehrhart.power_coeffs(), "n"),
         format_latex_polynomial_bigint(data.hstar.coeffs(), "t"),
     )

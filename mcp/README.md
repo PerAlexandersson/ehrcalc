@@ -23,4 +23,17 @@ The order requests of `compute_family` take optional `method` (`auto`,
 `ideals`, `frontier`; default `auto`) and `max_states` fields and report the
 method used in the response field `method`.
 
+Each order request also accepts either a `weight_polynomial` expression such
+as `"x0^2 - 4*x0*x2 + 3*x1"` or a `weight_monomials` array. The following
+request sums `x0*x1^2` over each dilated cube and returns `weight_integral`
+equal to `"1/6"`:
+
+```json
+{"family":"order_antichain","elements":3,"weight_monomials":[{"coefficient":"1","exponents":[[0,1],[1,2]]}]}
+```
+
+Weighted `auto` currently selects `ideals`. The response includes the
+normalized weight, the declared degree, and the signed h* coefficients
+including trailing zeros. See [the output contract](../docs/OUTPUT_AND_MCP.md#weighted-order-polytopes).
+
 All arbitrary-size integer and rational inputs use strings in JSON.
