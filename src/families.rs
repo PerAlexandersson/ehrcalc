@@ -14,6 +14,10 @@ use ehrcalc_kostka_engine::Partition as KostkaPartition;
 use num_bigint::{BigInt, BigUint, ToBigInt};
 use num_traits::{Signed, Zero};
 
+mod order_weight;
+pub use ehrcalc_foundations::poset::{OrderPolytopeMonomialWeight, OrderPolytopePolynomialWeight};
+pub use order_weight::parse_order_weight_polynomial;
+
 mod gt_constraints;
 pub use gt_constraints::{gt_constraint_polytope, gt_free_constraint_polytope};
 
@@ -577,6 +581,51 @@ pub fn order_ehrhart_with(
             }
         },
     }
+}
+
+/// Exact weighted data together with the original geometry and normalized weight.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WeightedOrderComputation {
+    /// Polynomial and signed numerator with declared degree `elements + weight.degree()`.
+    pub data: EhrhartData,
+    /// Affine dimension of the order polytope.
+    pub elements: usize,
+    /// Normalized polynomial in the original zero-based labels.
+    pub weight: OrderPolytopePolynomialWeight,
+    /// Integral of the full weight over the undilated order polytope.
+    pub weight_integral: BigRational,
+    /// Algorithm that produced the numerator.
+    pub method: OrderMethod,
+}
+
+/// Compute the Ehrhart series for the sum of `weight(x)` over lattice points
+/// in each dilation. Each stored (ideal, last vertex, monomial) uses one state.
+pub fn weighted_order_ehrhart_with(
+    input: &OrderInput,
+    weight: &OrderPolytopePolynomialWeight,
+    options: &OrderOptions,
+) -> ExactResult<WeightedOrderComputation> {
+    let poset = build_poset(input)?;
+    let (series, method) = match options.method {
+        // Wire weighted frontier and auto's budget fallback here once available.
+        OrderMethod::Frontier => {
+            return Err("frontier is not yet available for weighted order polytopes".into())
+        }
+        OrderMethod::Auto | OrderMethod::Ideals => {
+            let budget = options.max_states.unwrap_or(DEFAULT_ORDER_IDEAL_MAX_STATES);
+            let series = poset
+                .weighted_order_polytope_hstar_ideal_dp(weight, Some(budget))
+                .map_err(|error| error.to_string())?;
+            (series, OrderMethod::Ideals)
+        }
+    };
+    Ok(WeightedOrderComputation {
+        data: EhrhartData::from_hstar(HStarPolynomial::new(series.declared_degree, series.hstar)?)?,
+        elements: series.elements,
+        weight: weight.clone(),
+        weight_integral: series.weight_integral,
+        method,
+    })
 }
 
 fn order_by_frontier(poset: &Poset) -> ExactResult<OrderComputation> {

@@ -1,5 +1,10 @@
 # Unreleased
 
+- The `order` CLI and all MCP order constructors accept polynomial weights
+  on the original vertex labels and return exact power coefficients, signed
+  h* with trailing zeros, and the integral of the full weight. The library
+  entry point is `weighted_order_ehrhart_with`.
+
 - GT Ehrhart polynomials of skew shapes and of flagged fibres count their
   relative interior by one weak flagged Kostka DP when every row allows an
   interval of letters with weakly increasing endpoints and a strictly feasible

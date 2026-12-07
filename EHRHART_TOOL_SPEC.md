@@ -256,6 +256,15 @@ ehrcalc order
 ehrcalc verify
 ```
 
+For `ehrcalc order`, supply a signed integer polynomial in the original
+vertex coordinates with `--weight-polynomial`, or sum coefficient-one
+monomials with repeated dense `--weight-exponents` vectors. The adapter
+`weighted_order_ehrhart_with` computes the weighted sums on each dilation,
+their exact power polynomial, signed h* numerator, and integral of the
+full weight on the undilated order polytope. The declared degree is the
+affine dimension plus the maximum normalized monomial degree. The CLI
+and MCP share the [weighted JSON contract](docs/OUTPUT_AND_MCP.md#weighted-order-polytopes).
+
 Every subcommand should support:
 
 ```text

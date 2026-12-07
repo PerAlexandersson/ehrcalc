@@ -163,3 +163,47 @@ fn constraint_tool_is_registered_and_calls_the_shared_service() {
         assert_eq!(reply.get("result"), repeated.get("result"));
     }
 }
+
+#[test]
+fn weighted_order_stdio_accepts_polynomial_or_sparse_terms() {
+    let mut server = Server::new();
+    let tools = server.call(5, "tools/list", json!({}));
+    let schema = &tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "compute_family")
+        .unwrap()["inputSchema"];
+    for field in ["weight_polynomial", "weight_monomials"] {
+        assert!(
+            schema.to_string().contains(field),
+            "missing {field} in order request schema"
+        );
+    }
+    let mut compute = |id, mut arguments: Value| {
+        arguments["family"] = json!("order_chain");
+        arguments["elements"] = json!(1);
+        server.call(
+            id,
+            "tools/call",
+            json!({"name":"compute_family", "arguments":arguments}),
+        )
+    };
+    let terms =
+        json!([{"coefficient":"-1", "exponents":[[0,1]]}, {"coefficient":"1", "exponents":[]}]);
+    let response = compute(2, json!({"weight_monomials":terms}));
+    let value = &response["result"]["structuredContent"];
+    assert_eq!(value["family"], "order_chain", "{response}");
+    assert_eq!(value["hstar"], json!(["1", "-2", "0"]));
+    assert_eq!(value["ehrhart_power"], json!(["1", "1/2", "-1/2"]));
+    assert_eq!(value["weight_integral"], "1/2");
+    assert_eq!(
+        value,
+        &compute(3, json!({"weight_polynomial":"1-x0"}))["result"]["structuredContent"]
+    );
+    let error = compute(
+        4,
+        json!({"weight_monomials":terms, "weight_polynomial":"1-x0"}),
+    );
+    assert!(error.to_string().contains("mutually exclusive"), "{error}");
+}
