@@ -18,7 +18,7 @@ are strings in JSON when they may exceed safe JSON numeric precision.
 
 ### Order-polytope methods
 
-The `order` family can compute h* in two exact ways, which return identical
+The unweighted `order` family can compute h* in two exact ways, which return identical
 results (same dimension, power coefficients, h* with its trailing zeros, and
 binomial coordinates):
 
@@ -40,6 +40,35 @@ error for `ideals`, a silent fallback for `auto`, and an invalid request for
 `frontier`.  JSON results of the order family carry the additive string field
 `method` with the method that actually ran (`ideals` or `frontier`, never
 `auto`); text and LaTeX output are unchanged.
+
+### Weighted order polytopes
+
+For an integer polynomial `w`, the coefficient at dilation `k` in the
+Ehrhart series is the sum of `w(x)` over lattice points in `k O(P)`.
+Use `--weight-polynomial 'x0^2 - 4*x0*x2 + 3*x1'` for a signed sum of
+monomials. Use explicit multiplication and nonnegative integer exponents.
+Alternatively, each occurrence of `--weight-exponents` adds one monomial
+of coefficient one, with one comma-separated exponent per vertex.
+Both forms require a calculation and conflict with `--emit-constraints`.
+
+The variable indices are the original zero-based vertex labels. A fence
+uses path order (`0 < 1 > 2 < 3`); a partition shape numbers its cells
+left to right in each row, starting with the longest row at the top.
+The methods mean the same as without a weight: `ideals` reports a budget
+error when the ideal DP exceeds `max_states` (default 2,000,000), `auto`
+then falls back to `frontier`, and `frontier` ignores the order ideals.
+Each stored (ideal, last vertex, normalized monomial) costs one state.
+
+In JSON, `dimension` and `elements` give the affine dimension. The series
+denominator is `(1-z)^(declared_degree+1)`, where `declared_degree` is
+`elements + weight_degree`. The signed `hstar` array retains all
+`declared_degree + 1` entries. The usual `ehrhart_power`, `polynomial_degree`,
+`hstar_degree`, `binomial_basis` and `method` fields are also present.
+The normalized `weight` array contains signed integer coefficient strings
+and sparse `[vertex, exponent]` pairs with positive powers. Like terms are
+collected. The zero weight is `[]` and has degree zero. The rational string
+`weight_integral` gives the integral of the **full** polynomial over the
+undilated order polytope, including every homogeneous component.
 
 ## Formats
 
@@ -91,7 +120,14 @@ The order requests (`order_covers`, `order_chain`, `order_antichain`,
 `order_fence`, `order_shape`) accept the optional fields `method` (`auto`,
 `ideals`, or `frontier`; default `auto`) and `max_states`, matching the CLI
 flags `--method` and `--max-states`, and report the method used in the
-response field `method`.
+response field `method`. On every order request, supply either a
+`weight_polynomial` string or a `weight_monomials` array in the same format as
+the returned `weight`. For example:
+
+```json
+{"family":"order_antichain","elements":3,"weight_monomials":[{"coefficient":"1","exponents":[[0,1],[1,2]]}]}
+```
+
 The `KeyScan` family request also exposes the block-constant scan controls
 `block_summary` and `block_representatives`, matching the CLI flags.  It also
 accepts `sigma` to compute one selected permutation through the fast

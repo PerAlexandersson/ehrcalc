@@ -131,6 +131,20 @@ reciprocity and interpolation.  The `order` adapter selects between them
 and feeds both through the same `EhrhartData` constructors, so declared
 dimension and trailing h* zeros do not depend on the method.
 
+For polynomial weights, `Poset::weighted_order_polytope_hstar_ideal_dp`
+evaluates the linear-extension formula of Huang, Hwang, Jin, Whidden and
+Zhou ([Theorem 4.4](https://arxiv.org/abs/2611.40016)) by grouping extensions
+by their order ideal and last vertex. Each surviving monomial occupies one
+budgeted slot per row. The original vertex labels determine its exponents.
+Appending a vertex applies the descent shift followed by one Euler operator
+`z d/dz` per copy of that variable. At the final ideal the signed monomial
+numerators are lifted to the common denominator `(1-z)^(n+s_max+1)`.
+The integral adds each homogeneous numerator evaluated at one divided by
+`(n+s)!` for its own degree `s`. The frontier method reuses one plan for all
+monomials and dilations. For each degree-`s` monomial it interpolates directly
+in the numerator basis, using weak maps into `0..=m` for low coefficients
+and strict maps into `1..m` for high coefficients by weighted reciprocity.
+
 The public workspace owns two focused internal engines:
 
 - `ehrcalc-kostka-engine` for GT, Kostka, flagged Kostka, LR, flow, Ehrhart,

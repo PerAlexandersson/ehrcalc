@@ -6,14 +6,18 @@ use ehrcalc::exact::{
 };
 use ehrcalc::families::{constraint_polytope_ehrhart, ConstraintOptions, ConstraintPolytopeInput};
 use ehrcalc::families::{
-    flow_ehrhart, gt_ehrhart, key_ehrhart, kostka_count, lr_count, order_ehrhart_with, FlowInput,
-    GtInput, KeyInput, KostkaInput, LrInput, OrderInput, OrderMethod, OrderOptions,
+    flow_ehrhart, gt_ehrhart, key_ehrhart, kostka_count, lr_count, order_ehrhart_with,
+    parse_order_weight_polynomial, weighted_order_ehrhart_with, FlowInput, GtInput, KeyInput,
+    KostkaInput, LrInput, OrderInput, OrderMethod, OrderOptions, OrderPolytopeMonomialWeight,
+    OrderPolytopePolynomialWeight,
 };
 use ehrcalc::key_scan::{run_key_scan, KeyPacketMode, KeyScanInput};
 use ehrcalc::render::{
     constraint_polynomiality_failed, constraint_polytope_json, parse_constraint_order_heuristic,
 };
-use ehrcalc::render::{ehrhart_json, ehrhart_json_with_method, OutputFormat};
+use ehrcalc::render::{
+    ehrhart_json, ehrhart_json_with_method, weighted_order_ehrhart_json, OutputFormat,
+};
 use num_rational::BigRational;
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -177,26 +181,36 @@ pub enum FamilyRequest {
         covers: Vec<CoverInput>,
         method: Option<OrderMethodRequest>,
         max_states: Option<usize>,
+        #[serde(flatten)]
+        weight: OrderWeightRequest,
     },
     OrderChain {
         elements: usize,
         method: Option<OrderMethodRequest>,
         max_states: Option<usize>,
+        #[serde(flatten)]
+        weight: OrderWeightRequest,
     },
     OrderAntichain {
         elements: usize,
         method: Option<OrderMethodRequest>,
         max_states: Option<usize>,
+        #[serde(flatten)]
+        weight: OrderWeightRequest,
     },
     OrderFence {
         elements: usize,
         method: Option<OrderMethodRequest>,
         max_states: Option<usize>,
+        #[serde(flatten)]
+        weight: OrderWeightRequest,
     },
     OrderShape {
         lambda: Vec<u32>,
         method: Option<OrderMethodRequest>,
         max_states: Option<usize>,
+        #[serde(flatten)]
+        weight: OrderWeightRequest,
     },
     Flow {
         vertices: usize,
@@ -205,6 +219,52 @@ pub enum FamilyRequest {
         max_states: Option<usize>,
         positive_only: Option<bool>,
     },
+}
+
+/// Optional polynomial weight on the original zero-based poset labels.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct OrderWeightRequest {
+    /// Signed polynomial such as `x0^2 - 4*x0*x2 + 3*x1`. Exclusive with `weight_monomials`.
+    pub weight_polynomial: Option<String>,
+    /// Sparse terms. An empty array denotes the zero weight.
+    pub weight_monomials: Option<Vec<OrderWeightMonomialRequest>>,
+}
+
+/// One signed monomial on the original poset vertices.
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrderWeightMonomialRequest {
+    /// Signed decimal integer string.
+    pub coefficient: String,
+    /// Pairs of zero-based vertex index and nonnegative exponent.
+    pub exponents: Vec<(usize, u32)>,
+}
+
+impl OrderWeightRequest {
+    fn polynomial(&self) -> Result<Option<OrderPolytopePolynomialWeight>, String> {
+        match (&self.weight_polynomial, &self.weight_monomials) {
+            (None, None) => Ok(None),
+            (Some(_), Some(_)) => {
+                Err("weight_polynomial and weight_monomials are mutually exclusive".into())
+            }
+            (Some(expression), None) => parse_order_weight_polynomial(expression).map(Some),
+            (None, Some(monomials)) => {
+                let mut terms = Vec::with_capacity(monomials.len());
+                for term in monomials {
+                    let coefficient = term.coefficient.parse().map_err(|_| {
+                        format!("invalid integer coefficient `{}`", term.coefficient)
+                    })?;
+                    terms.push(
+                        OrderPolytopeMonomialWeight::new(coefficient, term.exponents.clone())
+                            .map_err(|error| error.to_string())?,
+                    );
+                }
+                OrderPolytopePolynomialWeight::new(terms)
+                    .map(Some)
+                    .map_err(|error| error.to_string())
+            }
+        }
+    }
 }
 
 /// Packet summaries supported by the key scan.
@@ -246,9 +306,14 @@ fn order_family_json(
     family: &str,
     input: &OrderInput,
     options: &OrderOptions,
+    weight: &OrderWeightRequest,
 ) -> Result<Value, String> {
-    let computation = order_ehrhart_with(input, options)?;
-    let mut result = ehrhart_json_with_method(&computation.data, computation.method.as_str());
+    let mut result = if let Some(weight) = weight.polynomial()? {
+        weighted_order_ehrhart_json(&weighted_order_ehrhart_with(input, &weight, options)?)
+    } else {
+        let computation = order_ehrhart_with(input, options)?;
+        ehrhart_json_with_method(&computation.data, computation.method.as_str())
+    };
     result["family"] = json!(family);
     Ok(result)
 }
@@ -304,7 +369,7 @@ impl EhrcalcServer {
 
     #[tool(
         output_schema = rmcp::handler::server::tool::schema_for_type::<serde_json::Map<String, Value>>(),
-        description = "Compute exact data for one tagged family request: GT, Kostka, LR, key, order, or acyclic flow. Ehrhart responses include dimension, power coefficients, h*, and binomial coordinates."
+        description = "Compute exact data for one tagged family request: GT, Kostka, LR, key, order, or acyclic flow. Ehrhart responses include dimension, power coefficients, h*, and binomial coordinates. Order requests accept weight_polynomial or weight_monomials and return the exact weight integral."
     )]
     pub fn compute_family(
         &self,
@@ -506,6 +571,7 @@ pub fn family_json(request: &FamilyRequest) -> Result<Value, String> {
             covers,
             method,
             max_states,
+            weight,
         } => order_family_json(
             "order_covers",
             &OrderInput::Covers {
@@ -516,50 +582,59 @@ pub fn family_json(request: &FamilyRequest) -> Result<Value, String> {
                     .collect(),
             },
             &order_options(method, max_states),
+            weight,
         ),
         FamilyRequest::OrderChain {
             elements,
             method,
             max_states,
+            weight,
         } => order_family_json(
             "order_chain",
             &OrderInput::Chain {
                 elements: *elements,
             },
             &order_options(method, max_states),
+            weight,
         ),
         FamilyRequest::OrderAntichain {
             elements,
             method,
             max_states,
+            weight,
         } => order_family_json(
             "order_antichain",
             &OrderInput::Antichain {
                 elements: *elements,
             },
             &order_options(method, max_states),
+            weight,
         ),
         FamilyRequest::OrderFence {
             elements,
             method,
             max_states,
+            weight,
         } => order_family_json(
             "order_fence",
             &OrderInput::Fence {
                 elements: *elements,
             },
             &order_options(method, max_states),
+            weight,
         ),
         FamilyRequest::OrderShape {
             lambda,
             method,
             max_states,
+            weight,
         } => order_family_json(
             "order_shape",
             &OrderInput::Shape {
                 lambda: lambda.clone(),
             },
             &order_options(method, max_states),
+            weight,
         ),
         FamilyRequest::Flow {
             vertices,
@@ -697,6 +772,7 @@ mod tests {
     #[test]
     fn family_json_routes_order_and_flow_requests() {
         let order = family_json(&FamilyRequest::OrderChain {
+            weight: OrderWeightRequest::default(),
             elements: 2,
             method: None,
             max_states: None,

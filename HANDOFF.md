@@ -1,5 +1,18 @@
 # Development checkpoint
 
+## Weighted order polytopes — 2026-12-07
+
+`order --weight-polynomial` / `--weight-exponents` (CLI, JSON, MCP) compute
+weighted Ehrhart series of order polytopes: signed h*, weighted Ehrhart
+polynomial and exact weight integral. Two exact routes in
+`ehrcalc-foundations` (`weighted_order.rs`): an order-ideal program
+evaluating Theorem 4.4 of arXiv:2611.40016 with one Euler operator per
+weight factor, and a weighted frontier count with reciprocity; `auto` falls
+back from the first to the second on the state budget. Both agree with
+brute force and with each other. Benchmark: `docs/WEIGHTED_ORDER_BENCHMARK.md`.
+Formatting, strict Clippy and debug/release workspace tests pass.
+Possible follow-up: share work between monomials with equal restrictions.
+
 ## Ordering and audit remediation — 2026-11-20
 
 Completed scope: constraint limits and polynomiality diagnostics, streaming

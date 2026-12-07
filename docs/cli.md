@@ -364,7 +364,13 @@ Options:
           [default: auto]
 
       --max-states <MAX_STATES>
-          Abort the ideals method if it stores more than this many (order ideal, last element) rows. Defaults to 2000000; with `--method auto` an exceeded budget falls back to the frontier method
+          Abort the ideals method if it stores more than this many (order ideal, last element) rows. Defaults to 2000000; with `--method auto` an exceeded budget falls back to frontier. Weighted inputs charge one state per row and normalized monomial
+
+      --weight-polynomial <WEIGHT_POLYNOMIAL>
+          Integer polynomial, e.g. 'x0^2 - 4*x0*x2 + 3*x1'. Variables use the original zero-based labels (row-major for shapes, path order for fences)
+
+      --weight-exponents <WEIGHT_EXPONENTS>
+          Add a coefficient-one monomial with one comma-separated exponent per vertex. Repeat to sum
 
       --emit-constraints
           Print unit bounds and cover differences as constraint JSON

@@ -17,7 +17,9 @@ arithmetic uses arbitrary-size integers and rationals.
 - Key-polynomial Ehrhart families and resumable `key-scan` scans of key
   h*-polynomials over symmetric groups.
 - Order polytopes, with h* from Stanley's linear-extension theorem or a
-  frontier dynamic program for wide posets.
+  frontier dynamic program for wide posets. The order command also
+  computes the weighted Ehrhart polynomial, signed h* numerator, and exact
+  integral for an integer polynomial in the vertex coordinates.
 - Rational constraint polytopes given by bounds, differences, and subset sums.
 - Acyclic flow polytopes.
 - Transform-only workflows: interpolation, power / h* / binomial-basis
@@ -51,6 +53,15 @@ Ehrhart(n): 1/1036800 n^12 + 7/172800 n^11 + ... + 259/60 n + 1
 hstar(t): [1, 22, 113, 190, 113, 22, 1, 0, 0, 0, 0, 0, 0]
 binomial_basis: [1, 34, 421, 2750, 11033, 29378, 54097, 70168, 64120, 40488, 16842, 4158, 462]
 ```
+
+Weight each lattice point of a dilated three-dimensional cube by `x0*x1^2`:
+
+```bash
+ehrcalc order --antichain 3 --weight-polynomial 'x0*x1^2' --format json
+```
+
+The signed numerator is `[0, 2, 31, 63, 23, 1, 0]` and the integral over the
+unit cube is `1/6`. The same monomial can be entered as `--weight-exponents 1,2,0`.
 
 Gelfand-Tsetlin polytope and a Kostka number:
 

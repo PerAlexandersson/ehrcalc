@@ -9,8 +9,10 @@ use crate::families::{
     order_constraint_polytope, ConstraintOptions, ConstraintPolytopeInput,
 };
 use crate::families::{
-    flow_ehrhart, gt_ehrhart, key_ehrhart, kostka_count, lr_count, order_ehrhart_with, FlowInput,
-    GtInput, KeyInput, KostkaInput, LrInput, OrderInput, OrderMethod, OrderOptions,
+    flow_ehrhart, gt_ehrhart, key_ehrhart, kostka_count, lr_count, order_ehrhart_with,
+    parse_order_weight_polynomial, weighted_order_ehrhart_with, FlowInput, GtInput, KeyInput,
+    KostkaInput, LrInput, OrderInput, OrderMethod, OrderOptions, OrderPolytopeMonomialWeight,
+    OrderPolytopePolynomialWeight,
 };
 use crate::key_scan::{run_key_scan, KeyPacketMode, KeyScanInput};
 use crate::render::{
@@ -18,7 +20,8 @@ use crate::render::{
     render_constraint_polytope,
 };
 use crate::render::{
-    render_count, render_ehrhart, render_ehrhart_with_method, render_polynomial, OutputFormat,
+    render_count, render_ehrhart, render_ehrhart_with_method, render_polynomial,
+    render_weighted_order_ehrhart, OutputFormat,
 };
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use num_rational::BigRational;
@@ -332,9 +335,17 @@ pub struct OrderArgs {
     method: OrderMethod,
     /// Abort the ideals method if it stores more than this many
     /// (order ideal, last element) rows. Defaults to 2000000; with
-    /// `--method auto` an exceeded budget falls back to the frontier method.
+    /// `--method auto` an exceeded budget falls back to frontier.
+    /// Weighted inputs charge one state per row and normalized monomial.
     #[arg(long)]
     max_states: Option<usize>,
+    /// Integer polynomial, e.g. 'x0^2 - 4*x0*x2 + 3*x1'. Variables use the
+    /// original zero-based labels (row-major for shapes, path order for fences).
+    #[arg(long, allow_hyphen_values = true, conflicts_with_all = ["weight_exponents", "emit_constraints"])]
+    weight_polynomial: Option<String>,
+    /// Add a coefficient-one monomial with one comma-separated exponent per vertex. Repeat to sum.
+    #[arg(long, conflicts_with = "emit_constraints")]
+    weight_exponents: Vec<String>,
     /// Print unit bounds and cover differences as constraint JSON.
     #[arg(long)]
     emit_constraints: bool,
@@ -625,25 +636,27 @@ pub fn run(cli: Cli) -> Result<Option<String>, String> {
             format: args.output.format,
         })?,
         Command::Order(args) => {
+            let input = parse_order_input(&args)?;
             if args.emit_constraints {
-                return serde_json::to_string_pretty(&order_constraint_polytope(
-                    &parse_order_input(&args)?,
-                )?)
-                .map(Some)
-                .map_err(|e| e.to_string());
+                return serde_json::to_string_pretty(&order_constraint_polytope(&input)?)
+                    .map(Some)
+                    .map_err(|e| e.to_string());
             }
-            let computation = order_ehrhart_with(
-                &parse_order_input(&args)?,
-                &OrderOptions {
-                    method: args.method,
-                    max_states: args.max_states,
-                },
-            )?;
-            render_ehrhart_with_method(
-                &computation.data,
-                computation.method.as_str(),
-                args.output.format,
-            )
+            let options = OrderOptions {
+                method: args.method,
+                max_states: args.max_states,
+            };
+            if let Some(weight) = parse_order_weight(&args, &input)? {
+                let computation = weighted_order_ehrhart_with(&input, &weight, &options)?;
+                render_weighted_order_ehrhart(&computation, args.output.format)
+            } else {
+                let computation = order_ehrhart_with(&input, &options)?;
+                render_ehrhart_with_method(
+                    &computation.data,
+                    computation.method.as_str(),
+                    args.output.format,
+                )
+            }
         }
         Command::Flow(args) => {
             let data = flow_ehrhart(&FlowInput {
@@ -791,6 +804,42 @@ fn trim_trailing_help_whitespace(text: &str) -> String {
 
 fn parse_polynomial_args(args: &PolynomialArgs) -> Result<EhrhartPolynomial, String> {
     EhrhartPolynomial::new(args.dimension, parse_rational_list(&args.coefficients)?)
+}
+
+fn parse_order_weight(
+    args: &OrderArgs,
+    input: &OrderInput,
+) -> Result<Option<OrderPolytopePolynomialWeight>, String> {
+    if let Some(expression) = &args.weight_polynomial {
+        return parse_order_weight_polynomial(expression).map(Some);
+    }
+    if args.weight_exponents.is_empty() {
+        return Ok(None);
+    }
+    let elements = match input {
+        OrderInput::Covers { vertices, .. } => *vertices,
+        OrderInput::Chain { elements }
+        | OrderInput::Antichain { elements }
+        | OrderInput::Fence { elements } => *elements,
+        OrderInput::Shape { lambda } => lambda.iter().map(|&part| part as usize).sum(),
+    };
+    let mut terms = Vec::new();
+    for dense in &args.weight_exponents {
+        let powers = parse_u32_list(dense, "weight exponent")?;
+        if powers.len() != elements {
+            return Err(format!(
+                "expected {elements} weight exponents, got {}",
+                powers.len()
+            ));
+        }
+        terms.push(
+            OrderPolytopeMonomialWeight::new(1.into(), powers.into_iter().enumerate().collect())
+                .map_err(|error| error.to_string())?,
+        );
+    }
+    OrderPolytopePolynomialWeight::new(terms)
+        .map(Some)
+        .map_err(|error| error.to_string())
 }
 
 fn parse_order_input(args: &OrderArgs) -> Result<OrderInput, String> {
@@ -1099,6 +1148,8 @@ mod tests {
 
         let order = run(Cli {
             command: Some(Command::Order(OrderArgs {
+                weight_polynomial: None,
+                weight_exponents: Vec::new(),
                 emit_constraints: false,
                 chain: None,
                 antichain: None,
@@ -1207,6 +1258,8 @@ mod tests {
         assert!(reference.contains("--emit-constraints"));
         assert!(reference.contains("--extra-samples"));
         assert!(reference.contains("--order-heuristic"));
+        assert!(reference.contains("--weight-polynomial"));
+        assert!(reference.contains("--weight-exponents"));
         assert!(reference.contains("ehrcalc docs cli"));
         assert_eq!(reference, include_str!("../docs/cli.md"));
     }
