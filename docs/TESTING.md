@@ -37,6 +37,14 @@ deterministic random posets, against known Eulerian and Narayana values, and
 against the order-ideal count `L(1)`.  Budget behavior is tested at the exact
 boundary: error for `ideals`, fallback for `auto`, rejection for `frontier`.
 
+The foundations weighted ideal tests enumerate lattice points in the original
+labels of 30 seeded posets and recover their signed numerators by finite
+differences. They also check the unweighted specialization, cube and chain
+integrals, a mixed-degree integral, normalization, state budgets, and the
+coefficient-arithmetic switch at total dimension plus weight degree 34/35.
+The ignored release test `weighted_order_timing` times a degree-four monomial
+on a 5-by-6 rectangle and a 20-element fence.
+
 GT and flagged examples must match the frozen `kostka` reference fixtures.
 The two-label fast path is checked against exhaustive integer box points,
 legacy counts for small skew shapes and flags, and direct intermediate-chain
