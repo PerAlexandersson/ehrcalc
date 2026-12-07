@@ -2,7 +2,10 @@
 //! Run with --self-check, or use run_weighted_order_benchmark.py for bounded timings.
 use clap::{Parser, ValueEnum};
 use ehrcalc::exact::EhrhartPolynomial;
-use ehrcalc_foundations::{poset::Poset, Partition};
+use ehrcalc_foundations::{
+    poset::{OrderPolytopeMonomialWeight, OrderPolytopePolynomialWeight, Poset},
+    Partition,
+};
 use num_bigint::BigInt;
 use num_traits::{One, Zero};
 use serde_json::{json, Value};
@@ -29,7 +32,7 @@ struct Args {
     case: Option<String>,
     #[arg(long)]
     weight: Option<String>,
-    /// unweighted (constant one only) or brute (at most six elements).
+    /// ideal (weighted order-ideal program), unweighted (constant one only) or brute (at most six elements).
     #[arg(long, default_value = "unweighted")]
     method: String,
 }
@@ -266,11 +269,37 @@ fn unweighted(case: &Case) -> Result<Vec<BigInt>, String> {
     Ok(hstar)
 }
 
+// Our weighted order-ideal program (`Poset::weighted_order_polytope_hstar_ideal_dp`).
+fn ideal(case: &Case) -> Result<Vec<BigInt>, String> {
+    let monomials = case
+        .weight
+        .iter()
+        .map(|(coefficient, factors)| {
+            OrderPolytopeMonomialWeight::new(
+                BigInt::from(*coefficient),
+                factors.iter().map(|&v| (v, 1)).collect(),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    let weight = OrderPolytopePolynomialWeight::new(monomials).map_err(|e| e.to_string())?;
+    let mut hstar = case
+        .poset
+        .weighted_order_polytope_hstar_ideal_dp(&weight, None)
+        .map_err(|e| e.to_string())?
+        .hstar;
+    hstar.resize(
+        case.poset.num_elements() + case.degree() + 1,
+        BigInt::zero(),
+    );
+    Ok(hstar)
+}
+
 fn evaluate(method: &str, case: &Case) -> Result<Vec<BigInt>, String> {
     match method {
         "unweighted" => unweighted(case),
         "brute" => brute(case),
-        // Integrator: add "ideal" here and a function adapting Case to the foundations weight API.
+        "ideal" => ideal(case),
         _ => Err(format!("unknown benchmark method {method}")),
     }
 }
@@ -280,7 +309,12 @@ fn self_check() -> Result<(), String> {
     let mut unit_checks = 0;
     for case in &small {
         let hstar = brute(case)?;
-        // Compare a future weighted method with hstar here, including the signed fixtures.
+        if ideal(case)? != hstar {
+            return Err(format!(
+                "weighted ideal self-check mismatch: {} {}",
+                case.name, case.weight_name
+            ));
+        }
         if case.weight_name == "one" {
             unit_checks += 1;
             if unweighted(case)? != hstar
@@ -300,7 +334,7 @@ fn self_check() -> Result<(), String> {
     }
     println!(
         "{}",
-        json!({"status":"ok", "check":"self-check", "posets":unit_checks, "brute_cases":small.len(), "unweighted_comparisons":unit_checks})
+        json!({"status":"ok", "check":"self-check", "posets":unit_checks, "brute_cases":small.len(), "unweighted_comparisons":unit_checks, "ideal_comparisons":small.len()})
     );
     Ok(())
 }

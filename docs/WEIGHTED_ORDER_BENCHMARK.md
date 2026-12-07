@@ -26,17 +26,20 @@ per poset, shared by its weights. Its runner record contains the degree and
 modeled work for every weight under `weight_models`. The brute method directly
 sums the weight over weakly order-preserving maps into `0..=m` at every
 `m = 0, ..., n+s`, then converts those values to a numerator of length
-`n+s+1`. It accepts at most six elements. The self-check compares weight one
-against the existing ideal DP and checks two explicit weighted numerators.
+`n+s+1`. It accepts at most six elements. The `ideal` method runs
+`Poset::weighted_order_polytope_hstar_ideal_dp`. The self-check compares it
+with brute force on every small case (including signed weights), compares
+weight one against the existing ideal DP and checks two explicit weighted
+numerators.
 
 Run the example with `--self-check` or `--list --suite large` via the project's
 release build procedure. With the resulting executable, a Linux runner using
-Python 3.11 or later can time both reference methods:
+Python 3.11 or later can time the methods:
 
 ```sh
 nice -n 15 python3 examples/run_weighted_order_benchmark.py \
   --binary "$CARGO_TARGET_DIR/release/examples/weighted_order_benchmark" \
-  --suite small paper large --method brute unweighted --output "$results"
+  --suite small paper large --method ideal brute unweighted --output "$results"
 ```
 
 Set `results` to a JSONL file in the benchmark output directory. The runner
@@ -48,3 +51,21 @@ limit includes these costs. Incomplete cases have a status and a null median.
 Repeating a command resumes its output after checking binary and timing
 settings. The runner checks agreement across repetitions and across methods on
 each common (poset, weight), including results loaded on resume.
+
+## Results (2026-12-07)
+
+Medians of three release runs at nice 15 on the development machine, `ideal`
+method. The last column is the paper's extension/subset count `|L(P)| 2^s`.
+
+| Input | Weight | s | Time | `\|L(P)\| 2^s` |
+|---|---|---:|---:|---:|
+| 28 paper posets (median) | w1 | 2 | 0.045 ms | ≤ 1.3e5 |
+| 28 paper posets (median) | w2 | 4 | 0.070 ms | ≤ 5.3e5 |
+| rectangle 5×6 | w2 | 4 | 0.93 ms | 6.3e12 |
+| rectangle 5×6 | degree-4 monomial | 4 | 0.25 ms | 6.3e12 |
+| fence 20 | w2 | 4 | 97 ms | 5.9e15 |
+| fence 24 | w2 | 4 | 0.92 s | 2.5e20 |
+| fence 24 | degree-4 monomial | 4 | 0.17 s | 2.5e20 |
+
+The cost grows with the number of order ideals, not with the number of linear
+extensions, and roughly linearly in the number of monomials of the weight.
