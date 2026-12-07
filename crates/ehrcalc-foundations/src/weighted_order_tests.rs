@@ -85,6 +85,7 @@ fn weighted_normalization_limits_and_empty_inputs() {
         let s = p
             .weighted_order_polytope_hstar_ideal_dp(&zero, Some(0))
             .unwrap();
+        assert_eq!(p.weighted_order_polytope_hstar_frontier(&zero).unwrap(), s);
         assert_eq!(s.weight_degree, 0);
         assert_eq!(s.hstar, vec![BigInt::zero(); n + 1]);
         assert!(s.weight_integral.is_zero());
@@ -93,6 +94,12 @@ fn weighted_normalization_limits_and_empty_inputs() {
     let empty = Poset::chain(0)
         .weighted_order_polytope_hstar_ideal_dp(&constant, Some(0))
         .unwrap();
+    assert_eq!(
+        Poset::chain(0)
+            .weighted_order_polytope_hstar_frontier(&constant)
+            .unwrap(),
+        empty
+    );
     assert_eq!(empty.hstar, [BigInt::from(-7)]);
     assert_eq!(
         empty.weight_integral,
@@ -191,7 +198,14 @@ fn weighted_coefficient_dispatch_boundary() {
         );
     }
     // Exercise coefficients beyond native arithmetic, with an independent integral.
-    let large = series(&Poset::chain(1), &weight(vec![term(1, &[(0, 40)])]));
+    let w = weight(vec![term(1, &[(0, 40)])]);
+    let large = series(&Poset::chain(1), &w);
+    assert_eq!(
+        Poset::chain(1)
+            .weighted_order_polytope_hstar_frontier(&w)
+            .unwrap(),
+        large
+    );
     assert!(large.hstar.iter().max().unwrap() > &BigInt::from(u128::MAX));
     assert_eq!(large.weight_integral, BigRational::new(1.into(), 41.into()));
 }
@@ -201,28 +215,9 @@ fn weighted_coefficient_dispatch_boundary() {
 fn brute_numerator(p: &Poset, w: &OrderPolytopePolynomialWeight) -> Vec<BigInt> {
     let n = p.num_elements();
     let degree = n + w.degree();
-    let mut point = vec![0i64; n];
-    let mut samples = Vec::new();
-    for m in 0..=degree as i64 {
-        let mut sum = 0i64;
-        for mut code in 0..(m + 1).pow(n as u32) {
-            for x in &mut point {
-                *x = code % (m + 1);
-                code /= m + 1;
-            }
-            if p.covers().iter().all(|&(i, j)| point[i] <= point[j]) {
-                for term in w.monomials() {
-                    let powers: i64 = term
-                        .exponents()
-                        .iter()
-                        .map(|&(i, e)| point[i].pow(e))
-                        .product();
-                    sum += term.coefficient().to_i64().unwrap() * powers;
-                }
-            }
-        }
-        samples.push(sum);
-    }
+    let samples: Vec<_> = (0..=degree as i64)
+        .map(|m| brute_weighted_sum(p, w, 0, m, false))
+        .collect();
     (0..=degree)
         .map(|q| {
             (0..=q)
@@ -237,6 +232,41 @@ fn brute_numerator(p: &Poset, w: &OrderPolytopePolynomialWeight) -> Vec<BigInt> 
                 .sum()
         })
         .collect()
+}
+
+fn brute_weighted_sum(
+    p: &Poset,
+    w: &OrderPolytopePolynomialWeight,
+    first: i64,
+    last: i64,
+    strict: bool,
+) -> i64 {
+    let width = last - first + 1;
+    let mut point = vec![0i64; p.num_elements()];
+    let mut sum = 0;
+    for mut code in 0..width.pow(p.num_elements() as u32) {
+        for x in &mut point {
+            *x = first + code % width;
+            code /= width;
+        }
+        if p.covers().iter().all(|&(i, j)| {
+            if strict {
+                point[i] < point[j]
+            } else {
+                point[i] <= point[j]
+            }
+        }) {
+            for term in w.monomials() {
+                let powers: i64 = term
+                    .exponents()
+                    .iter()
+                    .map(|&(i, e)| point[i].pow(e))
+                    .product();
+                sum += term.coefficient().to_i64().unwrap() * powers;
+            }
+        }
+    }
+    sum
 }
 
 #[test]
@@ -266,11 +296,85 @@ fn weighted_seeded_posets_match_lattice_point_sums() {
             term(-3, &[(draw(n), draw(4) as u32)]),
             term(1, &[]),
         ]);
+        let ideal = series(&p, &w);
         assert_eq!(
-            series(&p, &w).hstar,
+            p.weighted_order_polytope_hstar_frontier(&w).unwrap(),
+            ideal,
+            "trial {trial}"
+        );
+        assert_eq!(
+            ideal.hstar,
             brute_numerator(&p, &w),
             "trial {trial}: {covers:?} {w:?}"
         );
+    }
+}
+
+#[test]
+fn weighted_frontier_matches_ideals_on_wide_posets() {
+    let covers: Vec<_> = (4..8).flat_map(|i| (0..4).map(move |j| (i, j))).collect();
+    let w = weight(vec![
+        term(2, &[(7, 2), (0, 1)]),
+        term(-5, &[(1, 3)]),
+        term(3, &[]),
+    ]);
+    for p in [Poset::antichain(8), Poset::new(8, &covers)] {
+        assert_eq!(
+            p.weighted_order_polytope_hstar_frontier(&w).unwrap(),
+            series(&p, &w)
+        );
+    }
+}
+
+#[test]
+fn weighted_frontier_reciprocity_matches_strict_lattice_points() {
+    for p in [Poset::antichain(2), Poset::new(3, &[(2, 0), (2, 1)])] {
+        for exponent in [1, 2] {
+            let w = weight(vec![term(-3, &[(0, exponent)])]);
+            let result = p.weighted_order_polytope_hstar_frontier(&w).unwrap();
+            let d = result.declared_degree as i64;
+            let factorial: i64 = (1..=d).product();
+            for m in 1..=4 {
+                // Evaluate the recovered polynomial at -m via generalized binomials.
+                let at_negative: BigInt = result
+                    .hstar
+                    .iter()
+                    .enumerate()
+                    .map(|(j, coefficient)| {
+                        let falling: i64 = (1..=d).map(|i| i - m - j as i64).product();
+                        coefficient * (falling / factorial)
+                    })
+                    .sum();
+                let strict = brute_weighted_sum(&p, &w, 1, m - 1, true);
+                assert_eq!(
+                    at_negative,
+                    BigInt::from((-1i64).pow(d as u32) * strict),
+                    "m={m}, p={p:?}, w={w:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "release comparison of the weighted frontier and ideal routes"]
+fn weighted_frontier_timing() {
+    let w = weight(vec![term(1, &[(0, 2), (1, 1), (2, 1)])]);
+    for (name, p) in [
+        ("antichain-12", Poset::antichain(12)),
+        (
+            "5x6 rectangle",
+            Poset::from_shape(&Partition::new(vec![6; 5])),
+        ),
+    ] {
+        let start = std::time::Instant::now();
+        let ideal = series(&p, &w);
+        let ideal_time = start.elapsed();
+        let start = std::time::Instant::now();
+        let frontier = p.weighted_order_polytope_hstar_frontier(&w).unwrap();
+        let frontier_time = start.elapsed();
+        assert_eq!(frontier, ideal);
+        eprintln!("{name}: frontier {frontier_time:?}, ideal {ideal_time:?}");
     }
 }
 

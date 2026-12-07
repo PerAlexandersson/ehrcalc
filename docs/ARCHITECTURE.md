@@ -140,7 +140,10 @@ Appending a vertex applies the descent shift followed by one Euler operator
 `z d/dz` per copy of that variable. At the final ideal the signed monomial
 numerators are lifted to the common denominator `(1-z)^(n+s_max+1)`.
 The integral adds each homogeneous numerator evaluated at one divided by
-`(n+s)!` for its own degree `s`.
+`(n+s)!` for its own degree `s`. The frontier method reuses one plan for all
+monomials and dilations. For each degree-`s` monomial it interpolates directly
+in the numerator basis, using weak maps into `0..=m` for low coefficients
+and strict maps into `1..m` for high coefficients by weighted reciprocity.
 
 The public workspace owns two focused internal engines:
 

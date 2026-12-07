@@ -809,67 +809,16 @@ impl Poset {
     }
 
     fn count_order_preserving_dp_bigint_natural(&self, k: usize, weak: bool) -> BigInt {
-        use std::collections::HashMap;
-
-        let n = self.n;
-        if n == 0 {
-            return BigInt::one();
-        }
         if k == 0 {
-            return BigInt::zero();
+            return BigInt::from(usize::from(self.n == 0));
         }
-
-        debug_assert!(self.is_naturally_labeled());
-
-        let delta: usize = if weak { 0 } else { 1 };
-        let plans = self.frontier_step_plans();
-
-        let mut dp: HashMap<Vec<usize>, BigInt> = HashMap::new();
-        dp.insert(Vec::new(), BigInt::one());
-
-        for plan in &plans {
-            let mut new_dp: HashMap<Vec<usize>, BigInt> = HashMap::new();
-
-            for (state, count) in &dp {
-                let mut lo = 1usize;
-                for &pos in &plan.parent_positions {
-                    let bound = state[pos] + delta;
-                    if bound > lo {
-                        lo = bound;
-                    }
-                }
-
-                if lo > k {
-                    continue;
-                }
-
-                let mut base_state =
-                    Vec::with_capacity(plan.keep_positions.len() + usize::from(plan.enters_live));
-                for &i in &plan.keep_positions {
-                    base_state.push(state[i]);
-                }
-
-                if !plan.enters_live {
-                    let num_choices = BigInt::from(k - lo + 1);
-                    *new_dp.entry(base_state).or_insert_with(BigInt::zero) += count * num_choices;
-                    continue;
-                }
-
-                let mut new_state = base_state;
-                for c in lo..=k {
-                    if new_state.len() == plan.keep_positions.len() {
-                        new_state.push(c);
-                    } else {
-                        *new_state.last_mut().unwrap() = c;
-                    }
-                    *new_dp.entry(new_state.clone()).or_insert_with(BigInt::zero) += count.clone();
-                }
-            }
-
-            dp = new_dp;
-        }
-
-        dp.values().fold(BigInt::zero(), |acc, count| acc + count)
+        sum_frontier_assignments(
+            &self.frontier_step_plans(),
+            1,
+            k,
+            !weak,
+            std::iter::repeat(0),
+        )
     }
 
     /// Count weakly order-preserving maps P → {1,...,k} using frontier DP.
@@ -1298,6 +1247,73 @@ use num_rational::Ratio;
 use num_traits::{One, ToPrimitive, Zero};
 
 type BigRat = Ratio<BigInt>;
+
+// Sum a monomial over maps into the inclusive interval of actual coordinates.
+// The plans and exponents use the same natural vertex order.
+fn sum_frontier_assignments(
+    plans: &[FrontierStepPlan],
+    first: usize,
+    last: usize,
+    strict: bool,
+    exponents: impl Iterator<Item = u32>,
+) -> BigInt {
+    use std::collections::HashMap;
+
+    let mut layer = HashMap::from([(Vec::new(), BigInt::one())]);
+    for (plan, exponent) in plans.iter().zip(exponents) {
+        // For a vertex that leaves immediately, one suffix sum covers all
+        // choices with the same outgoing state. Unit weights need no table.
+        let mut factors = Vec::new();
+        if exponent > 0 {
+            factors.extend((0..=last).map(|value| BigInt::from(value).pow(exponent)));
+            if !plan.enters_live {
+                for value in (0..last).rev() {
+                    let (left, right) = factors.split_at_mut(value + 1);
+                    left[value] += &right[0];
+                }
+            }
+        }
+
+        let mut next = HashMap::<_, BigInt>::new();
+        for (state, count) in layer {
+            let mut lower = first.max(usize::from(exponent > 0));
+            if let Some(parent) = plan.parent_positions.iter().map(|&i| state[i]).max() {
+                if strict && parent == last {
+                    continue;
+                }
+                lower = lower.max(parent + usize::from(strict));
+            }
+            if lower > last {
+                continue;
+            }
+
+            let mut key =
+                Vec::with_capacity(plan.keep_positions.len() + usize::from(plan.enters_live));
+            key.extend(plan.keep_positions.iter().map(|&i| state[i]));
+            if plan.enters_live {
+                for value in lower..=last {
+                    key.push(value);
+                    let entry = next.entry(key.clone()).or_default();
+                    if let Some(factor) = factors.get(value) {
+                        *entry += &count * factor;
+                    } else {
+                        *entry += &count;
+                    }
+                    key.pop();
+                }
+            } else if exponent == 0 {
+                *next.entry(key).or_default() += count * (last - lower + 1);
+            } else {
+                *next.entry(key).or_default() += count * &factors[lower];
+            }
+        }
+        if next.is_empty() {
+            return BigInt::zero();
+        }
+        layer = next;
+    }
+    layer.into_values().sum()
+}
 
 /// Evaluate a polynomial with BigRational coefficients at an integer point.
 fn eval_big_poly(coeffs: &[BigRat], x: i64) -> BigRat {

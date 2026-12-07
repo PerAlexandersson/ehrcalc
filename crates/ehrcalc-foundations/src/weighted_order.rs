@@ -1,8 +1,8 @@
 //! Polynomially weighted Ehrhart series of order polytopes.
 
 use super::{
-    mask_contains, mask_insert, mask_is_subset, IdealDpError, MaskHasher, Poset,
-    IDEAL_DP_MAX_ELEMENTS, IDEAL_DP_U128_MAX_ELEMENTS,
+    mask_contains, mask_insert, mask_is_subset, sum_frontier_assignments, FrontierStepPlan,
+    IdealDpError, MaskHasher, Poset, IDEAL_DP_MAX_ELEMENTS, IDEAL_DP_U128_MAX_ELEMENTS,
 };
 use num_bigint::BigInt;
 use num_rational::BigRational;
@@ -220,6 +220,48 @@ impl Poset {
         weight: &OrderPolytopePolynomialWeight,
         max_states: Option<usize>,
     ) -> Result<WeightedOrderPolytopeSeries, WeightedOrderPolytopeError> {
+        self.weighted_order_polytope_series_with(weight, |natural, powers, declared_degree| {
+            let limit = max_states.unwrap_or(usize::MAX);
+            match natural.n.div_ceil(64) {
+                1 => natural.weighted_ideal_dp_dispatch::<1>(powers, declared_degree, limit),
+                2 => natural.weighted_ideal_dp_dispatch::<2>(powers, declared_degree, limit),
+                3..=4 => natural.weighted_ideal_dp_dispatch::<4>(powers, declared_degree, limit),
+                5..=8 => natural.weighted_ideal_dp_dispatch::<8>(powers, declared_degree, limit),
+                _ => natural.weighted_ideal_dp_dispatch::<16>(powers, declared_degree, limit),
+            }
+        })
+    }
+
+    /// Compute the polynomially weighted Ehrhart series by frontier counting
+    /// and exact interpolation. Variables refer to the original vertex labels.
+    ///
+    /// For each monomial of degree `s`, sample closed and strict maps at
+    /// `n+s+1` dilations in total, using weighted reciprocity for negative
+    /// dilations. The plan is shared across terms and samples. The result and
+    /// input limits agree with [`Self::weighted_order_polytope_hstar_ideal_dp`].
+    pub fn weighted_order_polytope_hstar_frontier(
+        &self,
+        weight: &OrderPolytopePolynomialWeight,
+    ) -> Result<WeightedOrderPolytopeSeries, WeightedOrderPolytopeError> {
+        self.weighted_order_polytope_series_with(weight, |natural, powers, _| {
+            let plans = natural.frontier_step_plans();
+            Ok(weight
+                .monomials
+                .iter()
+                .enumerate()
+                .map(|(slot, term)| {
+                    let exponents: Vec<_> = powers.iter().map(|row| row[slot]).collect();
+                    frontier_monomial_numerator(&plans, &exponents, natural.n + term.degree())
+                })
+                .collect())
+        })
+    }
+
+    fn weighted_order_polytope_series_with(
+        &self,
+        weight: &OrderPolytopePolynomialWeight,
+        compute: impl FnOnce(&Poset, &[Vec<u32>], usize) -> Result<Vec<Vec<BigInt>>, IdealDpError>,
+    ) -> Result<WeightedOrderPolytopeSeries, WeightedOrderPolytopeError> {
         if self.n > IDEAL_DP_MAX_ELEMENTS {
             return Err(IdealDpError::TooManyElements {
                 elements: self.n,
@@ -260,14 +302,7 @@ impl Poset {
             return Ok(series);
         }
 
-        let limit = max_states.unwrap_or(usize::MAX);
-        let numerators = match self.n.div_ceil(64) {
-            1 => natural.weighted_ideal_dp_dispatch::<1>(&powers, declared_degree, limit),
-            2 => natural.weighted_ideal_dp_dispatch::<2>(&powers, declared_degree, limit),
-            3..=4 => natural.weighted_ideal_dp_dispatch::<4>(&powers, declared_degree, limit),
-            5..=8 => natural.weighted_ideal_dp_dispatch::<8>(&powers, declared_degree, limit),
-            _ => natural.weighted_ideal_dp_dispatch::<16>(&powers, declared_degree, limit),
-        }?;
+        let numerators = compute(&natural, &powers, declared_degree)?;
         combine_numerators(&mut series, weight, numerators);
         Ok(series)
     }
@@ -284,6 +319,37 @@ impl Poset {
             weighted_ideal_dp::<W, BigInt>(&self.parents, powers, limit)
         }
     }
+}
+
+// Interpolate directly in the basis binom(m+d-j, d), whose coefficients
+// are the numerator h_j. Closed counts at m=0,1,... give its low end.
+// Since (-1)^d binom(-m+d-j, d) = binom(m+j-1, d), strict counts at
+// m=1,2,... give the same expansion with h_d,...,h_0 in reverse order.
+fn frontier_monomial_numerator(
+    plans: &[FrontierStepPlan],
+    exponents: &[u32],
+    degree: usize,
+) -> Vec<BigInt> {
+    let count = |first, last, strict| {
+        sum_frontier_assignments(plans, first, last, strict, exponents.iter().copied())
+    };
+    let mut low: Vec<_> = (0..=degree / 2).map(|m| count(0, m, false)).collect();
+    let mut high: Vec<_> = (1..=degree.div_ceil(2))
+        .map(|m| count(1, m - 1, true))
+        .collect();
+
+    // Multiply both truncated sample series by (1-z)^(d+1). The strict
+    // series starts with the count at m=1, so index zero gives h_d.
+    for samples in [&mut low, &mut high] {
+        for _ in 0..=degree {
+            for i in (1..samples.len()).rev() {
+                let (lower, upper) = samples.split_at_mut(i);
+                upper[0] -= &lower[i - 1];
+            }
+        }
+    }
+    low.extend(high.into_iter().rev());
+    low
 }
 
 // Combine terms of equal degree first. Each step to the next denominator

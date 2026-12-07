@@ -43,7 +43,10 @@ differences. They also check the unweighted specialization, cube and chain
 integrals, a mixed-degree integral, normalization, state budgets, and the
 coefficient-arithmetic switch at total dimension plus weight degree 34/35.
 The ignored release test `weighted_order_timing` times a degree-four monomial
-on a 5-by-6 rectangle and a 20-element fence.
+on a 5-by-6 rectangle and a 20-element fence. The weighted frontier and ideal
+results agree on the same 30 seeded posets, an 8-element antichain and a
+two-level poset. Negative evaluations are checked against direct strict
+enumeration at dilations 1 through 4.
 
 GT and flagged examples must match the frozen `kostka` reference fixtures.
 The two-label fast path is checked against exhaustive integer box points,
