@@ -17,7 +17,9 @@ arithmetic uses arbitrary-size integers and rationals.
 - Key-polynomial Ehrhart families and resumable `key-scan` scans of key
   h*-polynomials over symmetric groups.
 - Order polytopes, with h* from Stanley's linear-extension theorem or a
-  frontier dynamic program for wide posets.
+  frontier dynamic program for wide posets. The foundations library also
+  computes the signed h* numerator and exact integral for a polynomial
+  weight via `Poset::weighted_order_polytope_hstar_ideal_dp`.
 - Rational constraint polytopes given by bounds, differences, and subset sums.
 - Acyclic flow polytopes.
 - Transform-only workflows: interpolation, power / h* / binomial-basis

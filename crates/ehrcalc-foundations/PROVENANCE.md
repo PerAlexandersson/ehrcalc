@@ -15,6 +15,10 @@ It retains only the modules needed by Ehrcalc:
 `Poset::p_eulerian_polynomial_ideal_dp` (the order-ideal dynamic program) was
 written in Ehrcalc and has no counterpart in the extracted source.
 
+The weighted ideal program in `weighted_order.rs` was also written in Ehrcalc.
+It evaluates Theorem 4.4 of Huang, Hwang, Jin, Whidden and Zhou,
+[*On Weighted Ehrhart Series of Order Polytopes*](https://arxiv.org/abs/2611.40016).
+
 The source is MIT licensed.  Subsequent maintenance for these extracted
 algorithms belongs in the Ehrcalc repository; the broader `combinatoric-core`
 crate remains a separate general-purpose project.

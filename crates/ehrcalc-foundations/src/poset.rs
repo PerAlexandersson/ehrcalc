@@ -49,6 +49,13 @@
 
 use crate::partition::Partition;
 
+#[path = "weighted_order.rs"]
+mod weighted_order;
+pub use weighted_order::{
+    OrderPolytopeMonomialWeight, OrderPolytopePolynomialWeight, WeightedOrderPolytopeError,
+    WeightedOrderPolytopeSeries,
+};
+
 #[derive(Debug, Clone)]
 struct FrontierStepPlan {
     parent_positions: Vec<usize>,
@@ -1196,8 +1203,14 @@ impl Poset {
     ///
     /// If the poset is already naturally labeled, returns a clone.
     pub fn natural_relabeling(&self) -> Self {
+        self.natural_relabeling_with_permutation().0
+    }
+
+    /// Return a naturally labeled copy and the permutation taking each original
+    /// vertex to its label in that copy. Naturally labeled inputs use the identity.
+    pub fn natural_relabeling_with_permutation(&self) -> (Self, Vec<usize>) {
         if self.is_naturally_labeled() {
-            return self.clone();
+            return (self.clone(), (0..self.n).collect());
         }
         let topo = self.topological_order();
         let mut new_label = vec![0usize; self.n];
@@ -1209,7 +1222,7 @@ impl Poset {
             .iter()
             .map(|&(a, b)| (new_label[a], new_label[b]))
             .collect();
-        Poset::new(self.n, &new_covers)
+        (Poset::new(self.n, &new_covers), new_label)
     }
 
     /// Reduce to Hasse diagram by removing transitive edges.
