@@ -330,12 +330,12 @@ pub struct OrderArgs {
     /// Algorithm for the h* numerator: `ideals` (Stanley's descent generating
     /// function by a DP over order ideals), `frontier` (order-preserving map
     /// counts, reciprocity, interpolation), or `auto` (ideals within the state
-    /// budget, otherwise frontier). Weighted inputs currently use ideals for auto.
+    /// budget, otherwise frontier).
     #[arg(long, value_enum, default_value_t = OrderMethod::Auto)]
     method: OrderMethod,
     /// Abort the ideals method if it stores more than this many
     /// (order ideal, last element) rows. Defaults to 2000000; with
-    /// unweighted `--method auto` an exceeded budget falls back to frontier.
+    /// `--method auto` an exceeded budget falls back to frontier.
     /// Weighted inputs charge one state per row and normalized monomial.
     #[arg(long)]
     max_states: Option<usize>,

@@ -15,7 +15,9 @@ use num_bigint::{BigInt, BigUint, ToBigInt};
 use num_traits::{Signed, Zero};
 
 mod order_weight;
-pub use ehrcalc_foundations::poset::{OrderPolytopeMonomialWeight, OrderPolytopePolynomialWeight};
+pub use ehrcalc_foundations::poset::{
+    OrderPolytopeMonomialWeight, OrderPolytopePolynomialWeight, WeightedOrderPolytopeError,
+};
 pub use order_weight::parse_order_weight_polynomial;
 
 mod gt_constraints;
@@ -606,19 +608,33 @@ pub fn weighted_order_ehrhart_with(
     options: &OrderOptions,
 ) -> ExactResult<WeightedOrderComputation> {
     let poset = build_poset(input)?;
-    let (series, method) = match options.method {
-        // Wire weighted frontier and auto's budget fallback here once available.
-        OrderMethod::Frontier => {
-            return Err("frontier is not yet available for weighted order polytopes".into())
-        }
-        OrderMethod::Auto | OrderMethod::Ideals => {
-            let budget = options.max_states.unwrap_or(DEFAULT_ORDER_IDEAL_MAX_STATES);
-            let series = poset
-                .weighted_order_polytope_hstar_ideal_dp(weight, Some(budget))
-                .map_err(|error| error.to_string())?;
-            (series, OrderMethod::Ideals)
-        }
+    let ideals = |max_states: Option<usize>| {
+        poset.weighted_order_polytope_hstar_ideal_dp(
+            weight,
+            Some(max_states.unwrap_or(DEFAULT_ORDER_IDEAL_MAX_STATES)),
+        )
     };
+    let frontier = || poset.weighted_order_polytope_hstar_frontier(weight);
+    let (series, method) = match options.method {
+        OrderMethod::Frontier => {
+            if options.max_states.is_some() {
+                return Err(
+                    "max_states applies only to the ideals method, not to frontier".to_string(),
+                );
+            }
+            (frontier(), OrderMethod::Frontier)
+        }
+        OrderMethod::Ideals => (ideals(options.max_states), OrderMethod::Ideals),
+        OrderMethod::Auto => match ideals(options.max_states) {
+            // Too many states: the frontier method does not depend on the
+            // number of order ideals.
+            Err(WeightedOrderPolytopeError::IdealDp(
+                IdealDpError::StateLimitExceeded { .. } | IdealDpError::TooManyElements { .. },
+            )) => (frontier(), OrderMethod::Frontier),
+            result => (result, OrderMethod::Ideals),
+        },
+    };
+    let series = series.map_err(|error| error.to_string())?;
     Ok(WeightedOrderComputation {
         data: EhrhartData::from_hstar(HStarPolynomial::new(series.declared_degree, series.hstar)?)?,
         elements: series.elements,

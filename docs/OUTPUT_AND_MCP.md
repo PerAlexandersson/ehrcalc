@@ -54,10 +54,10 @@ Both forms require a calculation and conflict with `--emit-constraints`.
 The variable indices are the original zero-based vertex labels. A fence
 uses path order (`0 < 1 > 2 < 3`); a partition shape numbers its cells
 left to right in each row, starting with the longest row at the top.
-The weighted `ideals` and `auto` methods currently use the ideal DP and
-report a budget error when it exceeds `max_states` (default 2,000,000).
+The methods mean the same as without a weight: `ideals` reports a budget
+error when the ideal DP exceeds `max_states` (default 2,000,000), `auto`
+then falls back to `frontier`, and `frontier` ignores the order ideals.
 Each stored (ideal, last vertex, normalized monomial) costs one state.
-Weighted frontier selection is pending.
 
 In JSON, `dimension` and `elements` give the affine dimension. The series
 denominator is `(1-z)^(declared_degree+1)`, where `declared_degree` is

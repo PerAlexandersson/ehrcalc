@@ -32,7 +32,7 @@ equal to `"1/6"`:
 {"family":"order_antichain","elements":3,"weight_monomials":[{"coefficient":"1","exponents":[[0,1],[1,2]]}]}
 ```
 
-Weighted `auto` currently selects `ideals`. The response includes the
+Weighted methods behave as unweighted ones. The response includes the
 normalized weight, the declared degree, and the signed h* coefficients
 including trailing zeros. See [the output contract](../docs/OUTPUT_AND_MCP.md#weighted-order-polytopes).
 

@@ -44,6 +44,16 @@ fn weighted_antichain_cli_contract() {
         data,
         result(&["--method", "ideals", "--weight-exponents", "1,2,0"])
     );
+    // Frontier, and auto after an exhausted ideal budget, give the same series.
+    for args in [
+        &["--method", "frontier", "--weight-polynomial", "x0*x1^2"][..],
+        &["--max-states", "1", "--weight-polynomial", "x0*x1^2"][..],
+    ] {
+        let mut other = result(args);
+        assert_eq!(other["method"], "frontier");
+        other["method"] = data["method"].clone();
+        assert_eq!(other, data);
+    }
     assert_eq!(
         result(&["--weight-polynomial", "2*x0"]),
         result(&["--weight-exponents", "1,0,0", "--weight-exponents", "1,0,0"])

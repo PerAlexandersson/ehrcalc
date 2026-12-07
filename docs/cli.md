@@ -354,7 +354,7 @@ Options:
           Comma-separated zero-based covers, for example `0<1,0<2,1<3,2<3`
 
       --method <METHOD>
-          Algorithm for the h* numerator: `ideals` (Stanley's descent generating function by a DP over order ideals), `frontier` (order-preserving map counts, reciprocity, interpolation), or `auto` (ideals within the state budget, otherwise frontier). Weighted inputs currently use ideals for auto
+          Algorithm for the h* numerator: `ideals` (Stanley's descent generating function by a DP over order ideals), `frontier` (order-preserving map counts, reciprocity, interpolation), or `auto` (ideals within the state budget, otherwise frontier)
 
           Possible values:
           - auto:     Try the order-ideal method within its state budget; otherwise use the frontier method
@@ -364,7 +364,7 @@ Options:
           [default: auto]
 
       --max-states <MAX_STATES>
-          Abort the ideals method if it stores more than this many (order ideal, last element) rows. Defaults to 2000000; with unweighted `--method auto` an exceeded budget falls back to frontier. Weighted inputs charge one state per row and normalized monomial
+          Abort the ideals method if it stores more than this many (order ideal, last element) rows. Defaults to 2000000; with `--method auto` an exceeded budget falls back to frontier. Weighted inputs charge one state per row and normalized monomial
 
       --weight-polynomial <WEIGHT_POLYNOMIAL>
           Integer polynomial, e.g. 'x0^2 - 4*x0*x2 + 3*x1'. Variables use the original zero-based labels (row-major for shapes, path order for fences)
