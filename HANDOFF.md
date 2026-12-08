@@ -1,5 +1,10 @@
 # Development checkpoint
 
+## Release 0.1.0 — 2026-12-08
+
+All packages at `0.1.0` (tag `v0.1.0`, GitHub release with source archives
+only, like 0.1.0-rc.1). Notes: `RELEASE_NOTES.md`.
+
 ## Weighted order polytopes — 2026-12-07
 
 `order --weight-polynomial` / `--weight-exponents` (CLI, JSON, MCP) compute
