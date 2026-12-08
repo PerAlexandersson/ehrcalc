@@ -118,7 +118,7 @@ fn weighted_normalization_limits_and_empty_inputs() {
 }
 
 #[test]
-fn weighted_constant_reproduces_ordinary_and_budget_counts_slots() {
+fn weighted_constant_reproduces_ordinary_and_budget_counts_classes() {
     let one = weight(vec![term(1, &[])]);
     for p in [
         Poset::chain(0),
@@ -130,17 +130,18 @@ fn weighted_constant_reproduces_ordinary_and_budget_counts_slots() {
         expected.resize(p.num_elements() + 1, BigInt::zero());
         assert_eq!(series(&p, &one).hstar, expected);
     }
-    // A chain has one row at each size. Two surviving monomials cost six states.
+    // A chain has one row at each size. The two monomials share one class until
+    // the weighted top element is appended, so they cost 1 + 1 + 2 states.
     let p = Poset::chain(3);
     let w = weight(vec![term(1, &[]), term(2, &[(2, 1)])]);
     assert_eq!(
-        p.weighted_order_polytope_hstar_ideal_dp(&w, Some(5)),
+        p.weighted_order_polytope_hstar_ideal_dp(&w, Some(3)),
         Err(WeightedOrderPolytopeError::IdealDp(
-            IdealDpError::StateLimitExceeded { max_states: 5 }
+            IdealDpError::StateLimitExceeded { max_states: 3 }
         ))
     );
     assert_eq!(
-        p.weighted_order_polytope_hstar_ideal_dp(&w, Some(6))
+        p.weighted_order_polytope_hstar_ideal_dp(&w, Some(4))
             .unwrap(),
         series(&p, &w)
     );

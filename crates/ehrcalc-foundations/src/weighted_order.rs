@@ -10,6 +10,7 @@ use num_traits::{One, Zero};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasherDefault;
 use std::ops::{AddAssign, Mul, SubAssign};
+use std::rc::Rc;
 
 const MAX_WEIGHT_DEGREE: usize = 1024;
 const MAX_MONOMIALS: usize = 4096;
@@ -196,8 +197,9 @@ impl Poset {
     /// order polytope with a polynomial weight evaluated at the lattice point.
     /// Variable `x_i` names vertex `i` of the input poset.
     ///
-    /// The ideal DP charges one state for each stored nonempty
-    /// (ideal, last vertex, monomial) over all layers. `None` removes this budget.
+    /// The ideal DP charges one state for each stored nonempty (ideal, last
+    /// vertex, monomial class) over all layers, where monomials with equal
+    /// exponents on the ideal's vertices form one class. `None` removes this budget.
     /// At most 1024 elements are supported. A zero weight gives a zero integral
     /// and `n+1` zero coefficients. On the empty poset, a constant weight `c`
     /// gives numerator `[c]` and integral `c`, using zero states.
@@ -410,11 +412,81 @@ where
 
 struct WeightedRow<C> {
     last: usize,
+    /// One numerator per monomial class of the row's ideal.
     numerators: Vec<Vec<C>>,
 }
 
 type WeightedLayer<const W: usize, C> =
     HashMap<[u64; W], Vec<WeightedRow<C>>, BuildHasherDefault<MaskHasher>>;
+
+/// Monomials with equal exponents on every weighted vertex of an ideal have
+/// equal numerators there, so the DP stores one numerator per class. Classes
+/// only split as weighted vertices are appended.
+struct MonomialClasses {
+    /// Class of each monomial slot.
+    class_of_slot: Vec<usize>,
+    /// Smallest slot of each class.
+    representatives: Vec<usize>,
+}
+
+impl MonomialClasses {
+    fn new<const W: usize>(powers: &[Vec<u32>], placed: &[u64; W]) -> Self {
+        let weighted: Vec<_> = (0..powers.len())
+            .filter(|&v| mask_contains(placed, v))
+            .collect();
+        let mut classes = HashMap::new();
+        let mut representatives = Vec::new();
+        let class_of_slot = (0..powers[0].len())
+            .map(|slot| {
+                let restriction: Vec<_> = weighted.iter().map(|&v| powers[v][slot]).collect();
+                *classes.entry(restriction).or_insert_with(|| {
+                    representatives.push(slot);
+                    representatives.len() - 1
+                })
+            })
+            .collect();
+        Self {
+            class_of_slot,
+            representatives,
+        }
+    }
+}
+
+/// Class partitions keyed by the weighted vertices an ideal contains.
+struct MonomialClassCache<'a, const W: usize> {
+    powers: &'a [Vec<u32>],
+    weighted: [u64; W],
+    cache: HashMap<[u64; W], Rc<MonomialClasses>, BuildHasherDefault<MaskHasher>>,
+}
+
+impl<'a, const W: usize> MonomialClassCache<'a, W> {
+    fn new(powers: &'a [Vec<u32>]) -> Self {
+        let mut weighted = [0; W];
+        for (v, row) in powers.iter().enumerate() {
+            if row.iter().any(|&power| power > 0) {
+                mask_insert(&mut weighted, v);
+            }
+        }
+        Self {
+            powers,
+            weighted,
+            cache: HashMap::default(),
+        }
+    }
+
+    fn classes(&mut self, ideal: &[u64; W]) -> Rc<MonomialClasses> {
+        let mut placed = *ideal;
+        for (word, weighted) in placed.iter_mut().zip(&self.weighted) {
+            *word &= weighted;
+        }
+        let powers = self.powers;
+        Rc::clone(
+            self.cache
+                .entry(placed)
+                .or_insert_with(|| Rc::new(MonomialClasses::new(powers, &placed))),
+        )
+    }
+}
 
 fn add_slots<C: for<'a> AddAssign<&'a C>>(sums: &mut [Vec<C>], slots: &[Vec<C>]) {
     for (sum, slot) in sums.iter_mut().zip(slots) {
@@ -440,14 +512,14 @@ where
         + for<'a> SubAssign<&'a C>,
 {
     let n = parents.len();
-    let slots = powers[0].len();
     let mut remaining = limit;
-    let mut charge_row = || {
+    let mut charge_row = |classes: usize| {
         remaining = remaining
-            .checked_sub(slots)
+            .checked_sub(classes)
             .ok_or(IdealDpError::StateLimitExceeded { max_states: limit })?;
         Ok::<(), IdealDpError>(())
     };
+    let mut class_cache = MonomialClassCache::<W>::new(powers);
 
     let mut below = vec![[0u64; W]; n];
     let mut layer = WeightedLayer::<W, C>::default();
@@ -456,14 +528,16 @@ where
             mask_insert(&mut below[y], parent);
         }
         if lower.is_empty() {
-            charge_row()?;
             let mut mask = [0; W];
             mask_insert(&mut mask, y);
-            let numerators = powers[y]
+            let classes = class_cache.classes(&mask);
+            charge_row(classes.representatives.len())?;
+            let numerators = classes
+                .representatives
                 .iter()
-                .map(|&power| {
+                .map(|&slot| {
                     let mut numerator = vec![C::one()];
-                    apply_euler_powers(&mut numerator, power);
+                    apply_euler_powers(&mut numerator, powers[y][slot]);
                     numerator
                 })
                 .collect();
@@ -487,31 +561,50 @@ where
             }
             let mut lower: Vec<_> = total.iter().map(|p| vec![C::zero(); p.len()]).collect();
             let mut consumed = 0;
+            let parent_classes = class_cache.classes(&mask);
             for (y, below_y) in below.iter().enumerate() {
                 if mask_contains(&mask, y) || !mask_is_subset(below_y, &mask) {
                     continue;
                 }
-                charge_row()?;
+                let mut target = mask;
+                mask_insert(&mut target, y);
+                let classes = class_cache.classes(&target);
+                charge_row(classes.representatives.len())?;
                 while consumed < rows.len() && rows[consumed].last < y {
                     add_slots(&mut lower, &rows[consumed].numerators);
                     consumed += 1;
                 }
                 // The lower prefix keeps its degree. Every other row gains a descent.
-                let mut numerators = Vec::with_capacity(slots);
-                for ((prefix, all), &power) in lower.iter().zip(&total).zip(&powers[y]) {
-                    let mut numerator = Vec::with_capacity(prefix.len() + 1 + power as usize);
-                    numerator.extend_from_slice(prefix);
-                    numerator.push(C::zero());
-                    for ((shifted, sum), low) in numerator[1..].iter_mut().zip(all).zip(prefix) {
-                        let mut descents = sum.clone();
-                        descents -= low;
-                        *shifted += &descents;
-                    }
-                    apply_euler_powers(&mut numerator, power);
-                    numerators.push(numerator);
-                }
-                let mut target = mask;
-                mask_insert(&mut target, y);
+                let shifted: Vec<_> = lower
+                    .iter()
+                    .zip(&total)
+                    .map(|(prefix, all)| {
+                        let mut numerator = Vec::with_capacity(prefix.len() + 1);
+                        numerator.extend_from_slice(prefix);
+                        numerator.push(C::zero());
+                        for ((shifted, sum), low) in numerator[1..].iter_mut().zip(all).zip(prefix)
+                        {
+                            let mut descents = sum.clone();
+                            descents -= low;
+                            *shifted += &descents;
+                        }
+                        numerator
+                    })
+                    .collect();
+                // Appending y refines the classes; each new class has one power of y.
+                let numerators = if Rc::ptr_eq(&classes, &parent_classes) {
+                    shifted
+                } else {
+                    classes
+                        .representatives
+                        .iter()
+                        .map(|&slot| {
+                            let mut numerator = shifted[parent_classes.class_of_slot[slot]].clone();
+                            apply_euler_powers(&mut numerator, powers[y][slot]);
+                            numerator
+                        })
+                        .collect()
+                };
                 next.entry(target).or_default().push(WeightedRow {
                     last: y,
                     numerators,
@@ -521,7 +614,11 @@ where
         layer = next;
     }
 
-    let mut rows = layer.into_values().flatten();
+    let mut final_mask = None;
+    let mut rows = layer.into_iter().flat_map(|(mask, rows)| {
+        final_mask = Some(mask);
+        rows
+    });
     let mut sums = rows
         .next()
         .expect("nonempty poset has a linear extension")
@@ -529,9 +626,15 @@ where
     for row in rows {
         add_slots(&mut sums, &row.numerators);
     }
-    Ok(sums
+    let classes = class_cache.classes(&final_mask.expect("nonempty final layer"));
+    let sums: Vec<Vec<BigInt>> = sums
         .into_iter()
         .map(|p| p.into_iter().map(Into::into).collect())
+        .collect();
+    Ok(classes
+        .class_of_slot
+        .iter()
+        .map(|&class| sums[class].clone())
         .collect())
 }
 

@@ -11,7 +11,10 @@ weight factor, and a weighted frontier count with reciprocity; `auto` falls
 back from the first to the second on the state budget. Both agree with
 brute force and with each other. Benchmark: `docs/WEIGHTED_ORDER_BENCHMARK.md`.
 Formatting, strict Clippy and debug/release workspace tests pass.
-Possible follow-up: share work between monomials with equal restrictions.
+The ideal route shares one numerator between monomials with equal exponents
+on the weighted vertices placed so far (2026-12-08): identical output,
+1.3–1.5x on fences and 3.4x on the 8x8 grid with a weight on the top
+elements; no change for weights on the first elements or single monomials.
 
 ## Ordering and audit remediation — 2026-11-20
 
