@@ -134,8 +134,10 @@ dimension and trailing h* zeros do not depend on the method.
 For polynomial weights, `Poset::weighted_order_polytope_hstar_ideal_dp`
 evaluates the linear-extension formula of Huang, Hwang, Jin, Whidden and
 Zhou ([Theorem 4.4](https://arxiv.org/abs/2611.40016)) by grouping extensions
-by their order ideal and last vertex. Each surviving monomial occupies one
-budgeted slot per row. The original vertex labels determine its exponents.
+by their order ideal and last vertex. Monomials with equal exponents on the
+weighted vertices of an ideal have equal numerators there, so each row stores
+one budgeted numerator per such class; classes split only when a weighted
+vertex is appended. The original vertex labels determine the exponents.
 Appending a vertex applies the descent shift followed by one Euler operator
 `z d/dz` per copy of that variable. At the final ideal the signed monomial
 numerators are lifted to the common denominator `(1-z)^(n+s_max+1)`.
