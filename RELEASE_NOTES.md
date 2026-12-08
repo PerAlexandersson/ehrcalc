@@ -1,9 +1,17 @@
-# Unreleased
+# Ehrcalc 0.1.0
 
-- The `order` CLI and all MCP order constructors accept polynomial weights
-  on the original vertex labels and return exact power coefficients, signed
-  h* with trailing zeros, and the integral of the full weight. The library
-  entry point is `weighted_order_ehrhart_with`.
+First stable release of the exact Ehrhart library, CLI and MCP server. All
+workspace packages use version `0.1.0`. As with the release candidate, the
+GitHub release supplies source archives only (build instructions below and in
+README.md). Changes since 0.1.0-rc.1:
+
+- Weighted order polytopes: the `order` CLI and all MCP order constructors
+  accept polynomial weights on the original vertex labels and return exact
+  power coefficients, signed h* with trailing zeros, and the integral of the
+  full weight. The library entry point is `weighted_order_ehrhart_with`. The
+  order-ideal route shares one numerator between monomials with equal
+  exponents on the weighted vertices placed so far (identical output; 1.3–3.4x
+  faster when the weight has several such monomials).
 
 - GT Ehrhart polynomials of skew shapes and of flagged fibres count their
   relative interior by one weak flagged Kostka DP when every row allows an
