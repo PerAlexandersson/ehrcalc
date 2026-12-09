@@ -7,3 +7,7 @@
 /ktt-search/*.log
 /ktt-search/Cargo.lock
 /ktt-search/target/
+
+# Local agent handoffs (this repository is public).
+/HANDOFF.md
+/ktt-search/HANDOFF.md
